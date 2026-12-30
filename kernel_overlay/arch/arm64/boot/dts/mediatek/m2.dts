@@ -1,0 +1,1737 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * DOOV M2 (MT6762V/CB, platform mt6765) board overlay.
+ *
+ * Reconstructed from the stock dtbo. Base: mt6765.dts.
+ * Raw pinmux values are (gpio << 8) | mode.
+ *
+ * Omitted from the stock dtbo because the target labels do not exist in
+ * mt6765.dts (an unresolved fixup would reject the whole overlay):
+ *   - &microarray_finger / finger_* pins / spi2 finger@1 (fingerprint)
+ *   - &flashlights_dummy_gpio and its pin states
+ *   - "charger = <&mtk_charger_type>" in the PSC5415E node (unused)
+ *   - &gpio gpio_init_default (truncated 5040-byte blob in the dump)
+ */
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/mt6765-pinfunc.h>
+
+/dts-v1/;
+/plugin/;
+
+/* chosen (overwritten by LK at boot) */
+&chosen {
+	atag,videolfb-fb_base_h = <0x0>;
+	atag,videolfb-fb_base_l = <0x5e605000>;
+	atag,videolfb-islcmfound = <1>;
+	atag,videolfb-islcm_inited = <0>;
+	atag,videolfb-fps = <6000>;
+	atag,videolfb-vramSize = <0x017bb000>;
+	atag,videolfb-lcmname = "nt35695B_fhd_dsi_cmd_auo_rt5081_drv";
+};
+
+&odm {
+	led0: led@0 {
+		compatible = "mediatek,red";
+		led_mode = <0>;
+		data = <1>;
+		pwm_config = <0 0 0 0 0>;
+	};
+	led1: led@1 {
+		compatible = "mediatek,green";
+		led_mode = <0>;
+		data = <1>;
+		pwm_config = <0 0 0 0 0>;
+	};
+	led2: led@2 {
+		compatible = "mediatek,blue";
+		led_mode = <0>;
+		data = <1>;
+		pwm_config = <0 0 0 0 0>;
+	};
+	led3: led@3 {
+		compatible = "mediatek,jogball-backlight";
+		led_mode = <0>;
+		data = <1>;
+		pwm_config = <0 0 0 0 0>;
+	};
+	led4: led@4 {
+		compatible = "mediatek,keyboard-backlight";
+		led_mode = <0>;
+		data = <1>;
+		pwm_config = <0 0 0 0 0>;
+	};
+	led5: led@5 {
+		compatible = "mediatek,button-backlight";
+		led_mode = <0>;
+		data = <1>;
+		pwm_config = <0 0 0 0 0>;
+	};
+	led6: led@6 {
+		compatible = "mediatek,lcd-backlight";
+		led_mode = <5>;
+		data = <1>;
+		pwm_config = <0 3 0 0 0>;
+	};
+	vibrator0: vibrator@0 {
+		compatible = "mediatek,vibrator";
+		vib_timer = <25>;
+		vib_limit = <9>;
+		vib_vol = <9>;
+	};
+};
+
+/* ------------------------------------------------------------------ */
+/* I2C buses                                                          */
+/* ------------------------------------------------------------------ */
+
+/* i2c0: in-cell touch (AXS15260) and OCP2131 LCD bias */
+&i2c0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+
+	cap_touch_mtk: cap_touch@3b {
+		compatible = "mediatek,cap_touch";
+		reg = <0x3b>;
+		status = "okay";
+	};
+
+	tlsc6x_touch@2e {
+		compatible = "mediatek,tlsc6x_touch";
+		reg = <0x2e>;
+		status = "disabled";
+	};
+
+	/* stock duplicate bias node; ignored by the LCM driver (addr != 0x3e) */
+	axs_touch@7c {
+		compatible = "mediatek,i2c_lcd_bias";
+		reg = <0x7c>;
+		status = "okay";
+	};
+
+	i2c_lcd_bias_mtk: i2c_lcd_bias@3e {
+		compatible = "mediatek,i2c_lcd_bias";
+		reg = <0x3e>;
+		status = "okay";
+	};
+};
+
+/* i2c1: PSC5415E switching charger */
+&i2c1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+
+	psc5415e_chg: tinno_switch_charger@6a {
+		compatible = "prisemi,psc5415e";
+		reg = <0x6a>;
+		status = "okay";
+		charger_name = "primary_chg";
+		alias_name = "psc5415e";
+		pinctrl-names = "default", "psc_chg_en_low", "psc_chg_en_high";
+		pinctrl-0 = <&chg_en_default>;
+		pinctrl-1 = <&chg_en_low>;
+		pinctrl-2 = <&chg_en_high>;
+	};
+};
+
+/* i2c2: main camera */
+&i2c2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+
+	camera_main_mtk: camera_main@1a {
+		compatible = "mediatek,camera_main";
+		reg = <0x1a>;
+		status = "okay";
+	};
+
+	camera_main_af_mtk: camera_main_af@c {
+		compatible = "mediatek,camera_main_af";
+		reg = <0x0c>;
+		status = "okay";
+	};
+
+	ccu_sensor_i2c_2_hw_mtk: ccu_sensor_i2c_2_hw@10 {
+		compatible = "mediatek,ccu_sensor_i2c_2_hw";
+		reg = <0x10>;
+		status = "okay";
+	};
+};
+
+/* i2c3: LPDDR4 external bucks and SGM7220 Type-C */
+&i2c3 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+
+	ext_buck_lp4_mtk: ext_buck_lp4@57 {
+		compatible = "mediatek,ext_buck_lp4";
+		reg = <0x57>;
+		regulator-name = "ext_buck_vdd2";
+		regulator-min-microvolt = <300000>;
+		regulator-max-microvolt = <1300000>;
+		vsel_pin = <0>;
+		status = "okay";
+	};
+
+	ext_buck_lp4x_mtk: ext_buck_lp4x@50 {
+		compatible = "mediatek,ext_buck_lp4x";
+		reg = <0x50>;
+		regulator-name = "ext_buck_vddq";
+		regulator-min-microvolt = <300000>;
+		regulator-max-microvolt = <1300000>;
+		vsel_pin = <1>;
+		status = "okay";
+	};
+
+	sgm7220_typec: usb_type_c_sgm7220@47 {
+		compatible = "sgm,usb_type_c";
+		reg = <0x47>;
+		mt-dual,supported_modes = <0>;
+		sgm7220-tcpc,name = "type_c_port0";
+		sgm7220-tcpc,role_def = <0>;
+		sgm7220-tcpc,rp_level = <0>;
+		sgm7220-tcpc,vconn_supply = <1>;
+		sgm7220-tcpc,notifier_supply_num = <3>;
+		sgm7220,intr_gpio = <&pio 9 0x0>;
+		sgm7220,intr_gpio_num = <9>;
+		status = "okay";
+	};
+};
+
+/* i2c4: sub camera */
+&i2c4 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+
+	camera_sub_mtk: camera_sub@6e {
+		compatible = "mediatek,camera_sub";
+		reg = <0x6e>;
+		status = "okay";
+	};
+};
+
+/* i2c5: kept as stock (no MT6370 fitted; drivers disabled in defconfig) */
+&i2c5 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <3400000>;
+	mediatek,use-push-pull;
+
+	subpmic_pmu_mtk: subpmic_pmu@34 {
+		compatible = "mediatek,subpmic_pmu";
+		reg = <0x34>;
+		status = "okay";
+	};
+
+	usb_type_c_mtk: usb_type_c@4e {
+		compatible = "mediatek,usb_type_c";
+		reg = <0x4e>;
+		status = "okay";
+	};
+};
+
+/* i2c6: GPU external buck */
+&i2c6 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+
+	ext_buck_vgpu_mtk: ext_buck_vgpu@55 {
+		compatible = "mediatek,ext_buck_vgpu";
+		reg = <0x55>;
+		regulator-name = "ext_buck_vgpu";
+		regulator-min-microvolt = <300000>;
+		regulator-max-microvolt = <1300000>;
+		vsel_pin = <2>;
+		status = "okay";
+	};
+};
+
+&i2c7 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+};
+
+&i2c8 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+};
+
+&i2c9 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <400000>;
+	mediatek,use-open-drain;
+};
+
+/* ------------------------------------------------------------------ */
+/* Charger / USB                                                      */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	chg_en_default: chg_default {
+	};
+
+	/* GPIO154: PSC5415E CE (enable = low) */
+	chg_en_low: chg_en_low_out@0 {
+		pins_cmd_dat {
+			pinmux = <0x9a00>;
+			slew-rate = <0>;
+			bias-disable;
+		};
+	};
+
+	chg_en_high: chg_en_high_out@0 {
+		pins_cmd_dat {
+			pinmux = <0x9a00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+};
+
+&extcon_usb {
+	charger = <&mtk_charger_type>;
+	extcon,vbus-gpio = <&pio 154 0x0>;
+	status = "okay";
+};
+
+&mtk_gauge {
+	charger = <&mtk_charger_type>;
+	DIFFERENCE_FULLOCV_ITH = <0x78>;
+	SHUTDOWN_1_TIME = <0x1e>;
+	KEEP_100_PERCENT = <0x2>;
+	R_FG_VALUE = <0xa>;
+	EMBEDDED_SEL = <0x1>;
+	FORCE_VC_MODE = <0x2>;
+	PMIC_SHUTDOWN_CURRENT = <0x14>;
+	FG_METER_RESISTANCE = <0x4b>;
+	CAR_TUNE_VALUE = <0x64>;
+	PMIC_MIN_VOL = <0x82dc>;
+	POWERON_SYSTEM_IBOOT = <0x1f4>;
+	SHUTDOWN_GAUGE0_VOLTAGE = <0x84d0>;
+	TEMPERATURE_T0 = <0x32>;
+	TEMPERATURE_T1 = <0x19>;
+	TEMPERATURE_T2 = <0xa>;
+	TEMPERATURE_T3 = <0x0>;
+	TEMPERATURE_T4 = <0xfffffff6>;
+	g_FG_PSEUDO100_T0 = <0x5f>;
+	g_FG_PSEUDO100_T1 = <0x5f>;
+	g_FG_PSEUDO100_T2 = <0x5f>;
+	g_FG_PSEUDO100_T3 = <0x5f>;
+	g_FG_PSEUDO100_T4 = <0x5a>;
+	Q_MAX_SYS_VOLTAGE_BAT0 = <0xd16>;
+	Q_MAX_SYS_VOLTAGE_BAT1 = <0xd16>;
+	Q_MAX_SYS_VOLTAGE_BAT2 = <0xd16>;
+	Q_MAX_SYS_VOLTAGE_BAT3 = <0xd16>;
+	/* Stock DOOV M2 OCV profiles (battery0_profile_t0..t4) end at 21800 (2180 mAh) */
+	g_Q_MAX = <
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+		2180 2180 2180 2180
+	>;
+	g_Q_MAX_H_CURRENT = <
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+		2100 2100 2100 2100
+	>;
+	COM_FG_METER_RESISTANCE = <0x64>;
+	COM_R_FG_VALUE = <0x0>;
+	enable_tmp_intr_suspend = <0x0>;
+	ACTIVE_TABLE = <0x0>;
+	MULTI_BATTERY = <0x0>;
+	PSEUDO100_EN = <0x1>;
+	MULTI_TEMP_GAUGE0 = <0x1>;
+	RBAT_PULL_UP_R = <0x4204>;
+	RBAT_PULL_UP_VOLT = <0x708>;
+	battery0_profile_t0_num = <0x64>;
+	battery0_profile_t0_col = <0x3>;
+	battery0_profile_t0 = <
+		0x0 0xacab 0x4a4 0xdc 0xac6d 0x4b8
+		0x1b8 0xac37 0x564 0x295 0xabe0 0x543
+		0x371 0xabb8 0x531 0x44d 0xabb2 0x528
+		0x529 0xab80 0x528 0x605 0xab4a 0x528
+		0x6e2 0xaae5 0x536 0x7be 0xaa76 0x539
+		0x89a 0xaa0b 0x548 0x976 0xa99a 0x549
+		0xa52 0xa928 0x54f 0xb2f 0xa8b5 0x569
+		0xc0b 0xa83c 0x56f 0xce7 0xa7c4 0x579
+		0xdc3 0xa74b 0x584 0xe9f 0xa6ce 0x57d
+		0xf7c 0xa654 0x586 0x1058 0xa5d5 0x589
+		0x1134 0xa55c 0x5aa 0x1210 0xa4dd 0x59b
+		0x12ec 0xa465 0x5ad 0x13c9 0xa3ea 0x5b4
+		0x14a5 0xa36d 0x5b1 0x1581 0xa2f4 0x5ba
+		0x165d 0xa27b 0x5b9 0x1739 0xa207 0x5c4
+		0x1816 0xa196 0x5e3 0x18f2 0xa11f 0x5eb
+		0x19ce 0xa0ad 0x5eb 0x1aaa 0xa03c 0x5fc
+		0x1b86 0x9fd0 0x60c 0x1c63 0x9f61 0x611
+		0x1d3f 0x9ef6 0x61b 0x1e1b 0x9e8c 0x623
+		0x1ef7 0x9e21 0x62a 0x1fd3 0x9dc1 0x643
+		0x20b0 0x9d5a 0x63e 0x218c 0x9cfb 0x65a
+		0x2268 0x9c98 0x65c 0x2344 0x9c34 0x66b
+		0x2420 0x9bc8 0x667 0x24fd 0x9b50 0x64b
+		0x25d9 0x9ac1 0x601 0x26b5 0x9a2c 0x58d
+		0x2791 0x99ae 0x53a 0x286d 0x994b 0x51d
+		0x294a 0x98ef 0x4ef 0x2a26 0x98a0 0x4e9
+		0x2b02 0x9858 0x4e6 0x2bde 0x9811 0x4d8
+		0x2cbb 0x97cb 0x4d8 0x2d97 0x978b 0x4d8
+		0x2e73 0x974f 0x4e0 0x2f4f 0x9716 0x4e8
+		0x302b 0x96de 0x4f2 0x3108 0x96aa 0x506
+		0x31e4 0x9672 0x4fb 0x32c0 0x9640 0x507
+		0x339c 0x960e 0x50a 0x3478 0x95de 0x50f
+		0x3555 0x95b3 0x528 0x3631 0x9588 0x529
+		0x370d 0x955e 0x529 0x37e9 0x9533 0x530
+		0x38c5 0x950d 0x539 0x39a2 0x94e9 0x53a
+		0x3a7e 0x94c6 0x547 0x3b5a 0x949c 0x53a
+		0x3c36 0x9472 0x53b 0x3d12 0x943b 0x543
+		0x3def 0x93ec 0x51d 0x3ecb 0x939d 0x4f9
+		0x3fa7 0x9361 0x4f1 0x4083 0x9330 0x4f2
+		0x415f 0x92fc 0x4f7 0x423c 0x92c8 0x4ea
+		0x4318 0x9296 0x4e7 0x43f4 0x9265 0x4e7
+		0x44d0 0x923b 0x4ec 0x45ac 0x9215 0x50b
+		0x4689 0x91e2 0x51e 0x4765 0x91a4 0x524
+		0x4841 0x9160 0x520 0x491d 0x9120 0x528
+		0x49f9 0x90e0 0x53e 0x4ad6 0x9091 0x4fe
+		0x4bb2 0x9048 0x493 0x4c8e 0x902d 0x497
+		0x4d6a 0x9026 0x4cf 0x4e46 0x901e 0x514
+		0x4f23 0x900f 0x561 0x4fff 0x8ffa 0x5d3
+		0x50db 0x8fb6 0x6e9 0x51b7 0x8ed9 0x88a
+		0x5293 0x8d37 0xa16 0x5370 0x8af5 0xc2b
+		0x544c 0x87d8 0x104f 0x5528 0x7b3d 0xcb7
+	>;
+	battery0_profile_t1_num = <0x64>;
+	battery0_profile_t1_col = <0x3>;
+	battery0_profile_t1 = <
+		0x0 0xac36 0x767 0xdc 0xabf2 0x779
+		0x1b8 0xab7c 0x817 0x295 0xab1a 0x7fa
+		0x371 0xaacc 0x7ee 0x44d 0xaa76 0x7f6
+		0x529 0xaa1b 0x7f4 0x605 0xa9ae 0x7f9
+		0x6e2 0xa939 0x7fd 0x7be 0xa8df 0x7fd
+		0x89a 0xa863 0x81e 0x976 0xa81e 0x81f
+		0xa52 0xa76b 0x82e 0xb2f 0xa6b4 0x832
+		0xc0b 0xa672 0x838 0xce7 0xa5ed 0x82f
+		0xdc3 0xa5c6 0x838 0xe9f 0xa4f0 0x83e
+		0xf7c 0xa4bf 0x857 0x1058 0xa45e 0x85c
+		0x1134 0xa3d7 0x84d 0x1210 0xa398 0x85f
+		0x12ec 0xa370 0x85f 0x13c9 0xa298 0x863
+		0x14a5 0xa210 0x86d 0x1581 0xa1e8 0x880
+		0x165d 0xa1bb 0x886 0x1739 0xa171 0x874
+		0x1816 0xa0f3 0x87c 0x18f2 0xa08e 0x88d
+		0x19ce 0xa046 0x88f 0x1aaa 0xa00d 0x8ae
+		0x1b86 0x9fdd 0x8c2 0x1c63 0x9fbd 0x8eb
+		0x1d3f 0x9f60 0x8bf 0x1e1b 0x9ede 0x8bf
+		0x1ef7 0x9e8d 0x8ca 0x1fd3 0x9e2b 0x8dc
+		0x20b0 0x9da5 0x8d2 0x218c 0x9d2f 0x8cf
+		0x2268 0x9ce2 0x91e 0x2344 0x9cad 0x8ca
+		0x2420 0x9c0f 0x89f 0x24fd 0x9b9a 0x84f
+		0x25d9 0x9b28 0x7e3 0x26b5 0x9af8 0x780
+		0x2791 0x9a6c 0x732 0x286d 0x9a33 0x74d
+		0x294a 0x99fd 0x70a 0x2a26 0x99cf 0x6fc
+		0x2b02 0x9999 0x6da 0x2bde 0x9937 0x6ce
+		0x2cbb 0x98d7 0x6db 0x2d97 0x989b 0x6db
+		0x2e73 0x984b 0x6db 0x2f4f 0x9813 0x6e3
+		0x302b 0x97f6 0x6e0 0x3108 0x97b7 0x6db
+		0x31e4 0x9743 0x6ea 0x32c0 0x9705 0x6fd
+		0x339c 0x96d3 0x6fd 0x3478 0x96bd 0x719
+		0x3555 0x9693 0x703 0x3631 0x9665 0x6f7
+		0x370d 0x964b 0x713 0x37e9 0x9621 0x712
+		0x38c5 0x9607 0x70b 0x39a2 0x95d8 0x718
+		0x3a7e 0x95b6 0x71c 0x3b5a 0x95a2 0x71c
+		0x3c36 0x9570 0x71c 0x3d12 0x9552 0x71c
+		0x3def 0x9541 0x721 0x3ecb 0x952c 0x71b
+		0x3fa7 0x950f 0x6fb 0x4083 0x94f5 0x706
+		0x415f 0x94dc 0x70d 0x423c 0x94c5 0x6e6
+		0x4318 0x94bf 0x6ea 0x43f4 0x94a7 0x6fb
+		0x44d0 0x9499 0x711 0x45ac 0x948c 0x742
+		0x4689 0x9481 0x75d 0x4765 0x946f 0x763
+		0x4841 0x9443 0x77c 0x491d 0x940d 0x797
+		0x49f9 0x93f6 0x79c 0x4ad6 0x93cb 0x76a
+		0x4bb2 0x9369 0x723 0x4c8e 0x9346 0x72d
+		0x4d6a 0x932c 0x775 0x4e46 0x9301 0x7e3
+		0x4f23 0x927d 0x863 0x4fff 0x9210 0x90a
+		0x50db 0x916e 0xa28 0x51b7 0x90cb 0xba6
+		0x5293 0x8f9b 0xd85 0x5370 0x8ca1 0x1026
+		0x544c 0x8af1 0x1533 0x5528 0x88e1 0x111c
+	>;
+	battery0_profile_t2_num = <0x64>;
+	battery0_profile_t2_col = <0x3>;
+	battery0_profile_t2 = <
+		0x0 0xabd2 0x69f 0xdc 0xab8e 0x64d
+		0x1b8 0xab4a 0x687 0x295 0xab1a 0x66a
+		0x371 0xaacc 0x65e 0x44d 0xaa76 0x666
+		0x529 0xaa1b 0x664 0x605 0xa9ae 0x669
+		0x6e2 0xa939 0x66d 0x7be 0xa8df 0x66d
+		0x89a 0xa863 0x68e 0x976 0xa81e 0x68f
+		0xa52 0xa76b 0x69e 0xb2f 0xa6b4 0x6a2
+		0xc0b 0xa672 0x6a8 0xce7 0xa5ed 0x703
+		0xdc3 0xa5c6 0x6a8 0xe9f 0xa4f0 0x6ae
+		0xf7c 0xa4bf 0x6c7 0x1058 0xa45e 0x6cc
+		0x1134 0xa3d7 0x6bd 0x1210 0xa398 0x6cf
+		0x12ec 0xa370 0x6cf 0x13c9 0xa298 0x6d3
+		0x14a5 0xa210 0x6dd 0x1581 0xa1e8 0x6f0
+		0x165d 0xa1bb 0x6f6 0x1739 0xa171 0x6e4
+		0x1816 0xa0f3 0x6ec 0x18f2 0xa08e 0x6fd
+		0x19ce 0xa046 0x6ff 0x1aaa 0xa00d 0x6ba
+		0x1b86 0x9fdd 0x6ce 0x1c63 0x9fbd 0x75b
+		0x1d3f 0x9f60 0x72f 0x1e1b 0x9ede 0x72f
+		0x1ef7 0x9e8d 0x73a 0x1fd3 0x9e2b 0x74c
+		0x20b0 0x9da5 0x742 0x218c 0x9d2f 0x73f
+		0x2268 0x9ce2 0x78e 0x2344 0x9cad 0x73a
+		0x2420 0x9c0f 0x70f 0x24fd 0x9b9a 0x6bf
+		0x25d9 0x9b28 0x653 0x26b5 0x9af8 0x5f0
+		0x2791 0x9a6c 0x5a2 0x286d 0x9a33 0x5bd
+		0x294a 0x99fd 0x57a 0x2a26 0x99cf 0x5d0
+		0x2b02 0x9999 0x5ae 0x2bde 0x9937 0x5a2
+		0x2cbb 0x98d7 0x5af 0x2d97 0x989b 0x5af
+		0x2e73 0x984b 0x5af 0x2f4f 0x9813 0x5b7
+		0x302b 0x97f6 0x5b4 0x3108 0x97b7 0x5af
+		0x31e4 0x9743 0x5be 0x32c0 0x9705 0x5d1
+		0x339c 0x96d3 0x5d1 0x3478 0x96bd 0x5ed
+		0x3555 0x9693 0x63b 0x3631 0x9665 0x5cb
+		0x370d 0x964b 0x5e7 0x37e9 0x9621 0x5e6
+		0x38c5 0x9607 0x5df 0x39a2 0x95d8 0x5ec
+		0x3a7e 0x95b6 0x5f0 0x3b5a 0x95a2 0x5f0
+		0x3c36 0x9570 0x5f0 0x3d12 0x9552 0x5f0
+		0x3def 0x9541 0x5f5 0x3ecb 0x952c 0x5ef
+		0x3fa7 0x950f 0x5cf 0x4083 0x94f5 0x5da
+		0x415f 0x94dc 0x5e1 0x423c 0x94c5 0x5ba
+		0x4318 0x94bf 0x5be 0x43f4 0x94a7 0x5cf
+		0x44d0 0x9499 0x5e5 0x45ac 0x948c 0x616
+		0x4689 0x9481 0x631 0x4765 0x946f 0x637
+		0x4841 0x9443 0x650 0x491d 0x940d 0x66b
+		0x49f9 0x93f6 0x670 0x4ad6 0x93cb 0x63e
+		0x4bb2 0x9369 0x5f7 0x4c8e 0x9346 0x601
+		0x4d6a 0x932c 0x649 0x4e46 0x9301 0x6b7
+		0x4f23 0x927d 0x737 0x4fff 0x9210 0x77a
+		0x50db 0x916e 0x8fc 0x51b7 0x90cb 0x94e
+		0x5293 0x8f9b 0xbf5 0x5370 0x8ca1 0x1026
+		0x544c 0x8af1 0x114b 0x5528 0x88e1 0x12ac
+	>;
+	battery0_profile_t3_num = <0x64>;
+	battery0_profile_t3_col = <0x3>;
+	battery0_profile_t3 = <
+		0x0 0xabd2 0x69f 0xdc 0xab8e 0x64d
+		0x1b8 0xab4a 0x687 0x295 0xab1a 0x66a
+		0x371 0xaacc 0x65e 0x44d 0xaa76 0x666
+		0x529 0xaa1b 0x664 0x605 0xa9ae 0x669
+		0x6e2 0xa939 0x66d 0x7be 0xa8df 0x66d
+		0x89a 0xa863 0x68e 0x976 0xa81e 0x68f
+		0xa52 0xa76b 0x69e 0xb2f 0xa6b4 0x6a2
+		0xc0b 0xa672 0x6a8 0xce7 0xa5ed 0x703
+		0xdc3 0xa5c6 0x6a8 0xe9f 0xa4f0 0x6ae
+		0xf7c 0xa4bf 0x6c7 0x1058 0xa45e 0x6cc
+		0x1134 0xa3d7 0x6bd 0x1210 0xa398 0x6cf
+		0x12ec 0xa370 0x6cf 0x13c9 0xa298 0x6d3
+		0x14a5 0xa210 0x6dd 0x1581 0xa1e8 0x6f0
+		0x165d 0xa1bb 0x6f6 0x1739 0xa171 0x6e4
+		0x1816 0xa0f3 0x6ec 0x18f2 0xa08e 0x6fd
+		0x19ce 0xa046 0x6ff 0x1aaa 0xa00d 0x6ba
+		0x1b86 0x9fdd 0x6ce 0x1c63 0x9fbd 0x75b
+		0x1d3f 0x9f60 0x72f 0x1e1b 0x9ede 0x72f
+		0x1ef7 0x9e8d 0x73a 0x1fd3 0x9e2b 0x74c
+		0x20b0 0x9da5 0x742 0x218c 0x9d2f 0x73f
+		0x2268 0x9ce2 0x78e 0x2344 0x9cad 0x73a
+		0x2420 0x9c0f 0x70f 0x24fd 0x9b9a 0x6bf
+		0x25d9 0x9b28 0x653 0x26b5 0x9af8 0x5f0
+		0x2791 0x9a6c 0x5a2 0x286d 0x9a33 0x5bd
+		0x294a 0x99fd 0x57a 0x2a26 0x99cf 0x5d0
+		0x2b02 0x9999 0x5ae 0x2bde 0x9937 0x5a2
+		0x2cbb 0x98d7 0x5af 0x2d97 0x989b 0x5af
+		0x2e73 0x984b 0x5af 0x2f4f 0x9813 0x5b7
+		0x302b 0x97f6 0x5b4 0x3108 0x97b7 0x5af
+		0x31e4 0x9743 0x5be 0x32c0 0x9705 0x5d1
+		0x339c 0x96d3 0x5d1 0x3478 0x96bd 0x5ed
+		0x3555 0x9693 0x63b 0x3631 0x9665 0x5cb
+		0x370d 0x964b 0x5e7 0x37e9 0x9621 0x5e6
+		0x38c5 0x9607 0x5df 0x39a2 0x95d8 0x5ec
+		0x3a7e 0x95b6 0x5f0 0x3b5a 0x95a2 0x5f0
+		0x3c36 0x9570 0x5f0 0x3d12 0x9552 0x5f0
+		0x3def 0x9541 0x5f5 0x3ecb 0x952c 0x5ef
+		0x3fa7 0x950f 0x5cf 0x4083 0x94f5 0x5da
+		0x415f 0x94dc 0x5e1 0x423c 0x94c5 0x5ba
+		0x4318 0x94bf 0x5be 0x43f4 0x94a7 0x5cf
+		0x44d0 0x9499 0x5e5 0x45ac 0x948c 0x616
+		0x4689 0x9481 0x631 0x4765 0x946f 0x637
+		0x4841 0x9443 0x650 0x491d 0x940d 0x66b
+		0x49f9 0x93f6 0x670 0x4ad6 0x93cb 0x63e
+		0x4bb2 0x9369 0x5f7 0x4c8e 0x9346 0x601
+		0x4d6a 0x932c 0x649 0x4e46 0x9301 0x6b7
+		0x4f23 0x927d 0x737 0x4fff 0x9210 0x77a
+		0x50db 0x916e 0x8fc 0x51b7 0x90cb 0x94e
+		0x5293 0x8f9b 0xbf5 0x5370 0x8ca1 0x1026
+		0x544c 0x8af1 0x114b 0x5528 0x88e1 0x12ac
+	>;
+	battery0_profile_t4_num = <0x64>;
+	battery0_profile_t4_col = <0x3>;
+	battery0_profile_t4 = <
+		0x0 0xac41 0x429a 0xdc 0xabe4 0x429b
+		0x1b8 0xab74 0x426b 0x295 0xaac3 0x415f
+		0x371 0xaa07 0x4037 0x44d 0xa951 0x3ee2
+		0x529 0xa8b5 0x3dc5 0x605 0xa81e 0x3cae
+		0x6e2 0xa793 0x3bbd 0x7be 0xa700 0x3aba
+		0x89a 0xa679 0x39d3 0x976 0xa5fe 0x39ba
+		0xa52 0xa57b 0x385f 0xb2f 0xa502 0x37ac
+		0xc0b 0xa489 0x3702 0xce7 0xa410 0x365a
+		0xdc3 0xa39c 0x35b2 0xe9f 0xa32a 0x3529
+		0xf7c 0xa2b9 0x349f 0x1058 0xa247 0x3420
+		0x1134 0xa1d6 0x33a5 0x1210 0xa165 0x335a
+		0x12ec 0xa0f3 0x32df 0x13c9 0xa084 0x3267
+		0x14a5 0xa014 0x31fd 0x1581 0x9f9f 0x3193
+		0x165d 0x9f2d 0x3131 0x1739 0x9ec0 0x30e5
+		0x1816 0x9e65 0x3081 0x18f2 0x9df8 0x3036
+		0x19ce 0x9d81 0x2fdf 0x1aaa 0x9d0f 0x2f8b
+		0x1b86 0x9c9f 0x2f53 0x1c63 0x9c35 0x2f10
+		0x1d3f 0x9bc7 0x2ecc 0x1e1b 0x9b61 0x2e97
+		0x1ef7 0x9b00 0x2e7a 0x1fd3 0x9a98 0x2e4c
+		0x20b0 0x9a39 0x2e31 0x218c 0x99e3 0x2e20
+		0x2268 0x9987 0x2e0d 0x2344 0x9932 0x2dff
+		0x2420 0x98de 0x2dfd 0x24fd 0x988e 0x2df7
+		0x25d9 0x983f 0x2df5 0x26b5 0x97f4 0x2e11
+		0x2791 0x97aa 0x2e29 0x286d 0x9763 0x2e3a
+		0x294a 0x9722 0x2e3e 0x2a26 0x96d6 0x2e3e
+		0x2b02 0x969c 0x2e70 0x2bde 0x965f 0x2e8d
+		0x2cbb 0x962f 0x2ed3 0x2d97 0x95e9 0x2ef7
+		0x2e73 0x95a3 0x2f30 0x2f4f 0x9570 0x2f5b
+		0x302b 0x9543 0x2f9b 0x3108 0x9527 0x3005
+		0x31e4 0x94eb 0x3013 0x32c0 0x94c3 0x3060
+		0x339c 0x94a0 0x30b9 0x3478 0x947d 0x3120
+		0x3555 0x9461 0x3175 0x3631 0x9447 0x31ea
+		0x370d 0x942c 0x329a 0x37e9 0x940f 0x333a
+		0x38c5 0x93f6 0x33f3 0x39a2 0x93d4 0x34bc
+		0x3a7e 0x93b6 0x35ac 0x3b5a 0x939a 0x36b5
+		0x3c36 0x9385 0x37f0 0x3d12 0x9375 0x3902
+		0x3def 0x9356 0x3a48 0x3ecb 0x9331 0x3ba6
+		0x3fa7 0x9306 0x3d00 0x4083 0x92dc 0x3e61
+		0x415f 0x92b1 0x3fb9 0x423c 0x9287 0x410c
+		0x4318 0x925c 0x424d 0x43f4 0x9225 0x434e
+		0x44d0 0x91eb 0x4463 0x45ac 0x91ad 0x44d0
+		0x4689 0x917a 0x4451 0x4765 0x913d 0x43b8
+		0x4841 0x9101 0x4320 0x491d 0x90ce 0x42a2
+		0x49f9 0x909a 0x4220 0x4ad6 0x9079 0x41cc
+		0x4bb2 0x9054 0x4171 0x4c8e 0x9037 0x4129
+		0x4d6a 0x9007 0x40b1 0x4e46 0x8fc4 0x4014
+		0x4f23 0x8f1f 0x3e6c 0x4fff 0x8f1f 0x3e6c
+		0x50db 0x8f1f 0x3e6c 0x51b7 0x8f1f 0x3e6c
+		0x5293 0x8f1f 0x3e6c 0x5370 0x8f1f 0x3e6c
+		0x544c 0x8f1f 0x3e6c 0x5528 0x8f1f 0x3e6c
+	>;
+};
+
+&mtk_charger_type {
+	bc12_active = <1>;
+};
+
+&charger {
+	charger = <&mtk_charger_type>;
+	charger_configuration = <0>;
+};
+
+&pe2 {
+	dcs_chg1_charger_current = <2000000>;
+	dcs_chg2_charger_current = <2000000>;
+};
+
+&pdc {
+	pd_vbus_upper_bound = <12000000>;
+	dcs_chg1_charger_current = <2000000>;
+	dcs_chg2_charger_current = <2000000>;
+};
+
+&pe4 {
+	dcs_chg1_charger_current = <2000000>;
+	dcs_chg2_charger_current = <2000000>;
+};
+
+/* ------------------------------------------------------------------ */
+/* Connectivity                                                       */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	consys_pins_default: consys_default {
+	};
+
+	/* GPIO91: GPS LNA enable */
+	gpslna_pins_init: gpslna@0 {
+		pins_cmd_dat {
+			pinmux = <0x5b00>;
+			slew-rate = <0>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	gpslna_pins_oh: gpslna@1 {
+		pins_cmd_dat {
+			pinmux = <0x5b00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	gpslna_pins_ol: gpslna@2 {
+		pins_cmd_dat {
+			pinmux = <0x5b00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+};
+
+&consys {
+	pinctrl-names = "default", "gps_lna_state_init",
+			"gps_lna_state_oh", "gps_lna_state_ol";
+	pinctrl-0 = <&consys_pins_default>;
+	pinctrl-1 = <&gpslna_pins_init>;
+	pinctrl-2 = <&gpslna_pins_oh>;
+	pinctrl-3 = <&gpslna_pins_ol>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* Keypad                                                             */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	/* GPIO93: KPCOL0 */
+	kpd_pins_default: kpdgpiodefault {
+		pins_cmd_dat {
+			pinmux = <0x5d01>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_10>;
+			output-low;
+			input-schmitt-enable;
+		};
+	};
+};
+
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&kpd_pins_default>;
+	mediatek,kpd-key-debounce = <1024>;
+	mediatek,kpd-sw-pwrkey = <116>;
+	mediatek,kpd-hw-pwrkey = <8>;
+	mediatek,kpd-use-extend-type = <0>;
+	mediatek,kpd-hw-map-num = <72>;
+	/* [0] = KEY_VOLUMEDOWN (114), [1] = KEY_VOLUMEUP (115) */
+	mediatek,kpd-hw-init-map = <114 115 0 0 0 0 0 0 0 0 0 0
+				    0 0 0 0 0 0 0 0 0 0 0 0
+				    0 0 0 0 0 0 0 0 0 0 0 0
+				    0 0 0 0 0 0 0 0 0 0 0 0
+				    0 0 0 0 0 0 0 0 0 0 0 0
+				    0 0 0 0 0 0 0 0 0 0 0 0>;
+	mediatek,kpd-pwrkey-eint-gpio = <0>;
+	mediatek,kpd-pwkey-gpio-din = <0>;
+	mediatek,kpd-hw-dl-key0 = <1>;
+	mediatek,kpd-hw-dl-key1 = <0>;
+	mediatek,kpd-hw-dl-key2 = <8>;
+	mediatek,kpd-hw-recovery-key = <1>;
+	mediatek,kpd-hw-factory-key = <0>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* Touch (MTK TPD, AXS15260 in-cell)                                  */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	ctp_pins_default: eint0default {
+	};
+
+	/* GPIO0: touch EINT */
+	ctp_pins_eint_as_int: eint1touch@0 {
+		pins_cmd_dat {
+			pinmux = <0x0000>;
+			slew-rate = <0>;
+			bias-disable;
+		};
+	};
+
+	ctp_pins_eint_output0: eintoutput0 {
+		pins_cmd_dat {
+			pinmux = <0x0000>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	ctp_pins_eint_output1: eintoutput1 {
+		pins_cmd_dat {
+			pinmux = <0x0000>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO174: touch reset */
+	ctp_pins_rst_output0: rstoutput0 {
+		pins_cmd_dat {
+			pinmux = <0xae00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	ctp_pins_rst_output1: rstoutput1 {
+		pins_cmd_dat {
+			pinmux = <0xae00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+};
+
+&touch {
+	compatible = "mediatek,touch";
+	tpd-resolution = <480 960>;
+	use-tpd-button = <0>;
+	tpd-key-num = <3>;
+	tpd-key-local = <139 172 158 0>;
+	tpd-key-dim-local = <90 883 100 40 230 883 100 40
+			     370 883 100 40 0 0 0 0>;
+	tpd-max-touch-num = <10>;
+	tpd-filter-enable = <0>;
+	tpd-filter-pixel-density = <106>;
+	tpd-filter-custom-prameters = <0 0 0 0 0 0 0 0 0 0 0 0>;
+	tpd-filter-custom-speed = <0 0 0>;
+	pinctrl-names = "default", "state_eint_as_int", "state_eint_output0",
+			"state_eint_output1", "state_rst_output0",
+			"state_rst_output1";
+	pinctrl-0 = <&ctp_pins_default>;
+	pinctrl-1 = <&ctp_pins_eint_as_int>;
+	pinctrl-2 = <&ctp_pins_eint_output0>;
+	pinctrl-3 = <&ctp_pins_eint_output1>;
+	pinctrl-4 = <&ctp_pins_rst_output0>;
+	pinctrl-5 = <&ctp_pins_rst_output1>;
+	interrupt-parent = <&pio>;
+	interrupts = <0 IRQ_TYPE_EDGE_FALLING 0 0>;
+	vtouch-supply = <&mt_pmic_vldo28_ldo_reg>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* Audio                                                              */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	aud_clk_mosi_off: aud_clk_mosi_off {
+		pins_cmd0_dat {
+			pinmux = <0x8800>;	/* GPIO136 */
+		};
+	};
+
+	aud_clk_mosi_on: aud_clk_mosi_on {
+		pins_cmd0_dat {
+			pinmux = <0x8801>;
+		};
+	};
+
+	aud_clk_miso_off: aud_clk_miso_off {
+		pins_cmd0_dat {
+			pinmux = <0x8c00>;	/* GPIO140 */
+		};
+	};
+
+	aud_clk_miso_on: aud_clk_miso_on {
+		pins_cmd0_dat {
+			pinmux = <0x8c01>;
+		};
+	};
+
+	aud_dat_mosi_off: aud_dat_mosi_off {
+		pins_cmd1_dat {
+			pinmux = <0x8a00>;	/* GPIO138 */
+			input-enable;
+			slew-rate = <0>;
+			bias-disable;
+		};
+		pins_cmd2_dat {
+			pinmux = <0x8b00>;	/* GPIO139 */
+			input-enable;
+			slew-rate = <0>;
+			bias-disable;
+		};
+	};
+
+	aud_dat_mosi_on: aud_dat_mosi_on {
+		pins_cmd1_dat {
+			pinmux = <0x8a01>;
+		};
+		pins_cmd2_dat {
+			pinmux = <0x8b01>;
+		};
+	};
+
+	aud_dat_miso_off: aud_dat_miso_off {
+		pins_cmd1_dat {
+			pinmux = <0x8e00>;	/* GPIO142 */
+			input-enable;
+			slew-rate = <0>;
+			bias-disable;
+		};
+		pins_cmd2_dat {
+			pinmux = <0x8f00>;	/* GPIO143 */
+			input-enable;
+			slew-rate = <0>;
+			bias-disable;
+		};
+	};
+
+	aud_dat_miso_on: aud_dat_miso_on {
+		pins_cmd1_dat {
+			pinmux = <0x8e01>;
+		};
+		pins_cmd2_dat {
+			pinmux = <0x8f01>;
+		};
+	};
+
+	/* GPIO159: external speaker amplifier enable */
+	aud_pins_extamp_high: aud_pins_extamp_high {
+		pins_cmd_dat {
+			pinmux = <0x9f00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	aud_pins_extamp_low: aud_pins_extamp_low {
+		pins_cmd_dat {
+			pinmux = <0x9f00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+};
+
+&audgpio {
+	pinctrl-names = "aud_clk_mosi_off", "aud_clk_mosi_on",
+			"aud_clk_miso_off", "aud_clk_miso_on",
+			"aud_dat_mosi_off", "aud_dat_mosi_on",
+			"aud_dat_miso_off", "aud_dat_miso_on",
+			"extamp-pullhigh", "extamp-pulllow";
+	pinctrl-0 = <&aud_clk_mosi_off>;
+	pinctrl-1 = <&aud_clk_mosi_on>;
+	pinctrl-2 = <&aud_clk_miso_off>;
+	pinctrl-3 = <&aud_clk_miso_on>;
+	pinctrl-4 = <&aud_dat_mosi_off>;
+	pinctrl-5 = <&aud_dat_mosi_on>;
+	pinctrl-6 = <&aud_dat_miso_off>;
+	pinctrl-7 = <&aud_dat_miso_on>;
+	pinctrl-8 = <&aud_pins_extamp_high>;
+	pinctrl-9 = <&aud_pins_extamp_low>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* Display (mtkfb)                                                    */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	/* GPIO44: DSI TE */
+	mtkfb_pins_mode_te_gpio: mode_te_gpio {
+		pins_cmd_dat {
+			pinmux = <0x2c01>;
+		};
+	};
+
+	mtkfb_pins_mode_te_te: mode_te_te {
+		pins_cmd_dat {
+			pinmux = <0x2c01>;
+		};
+	};
+
+	/* GPIO174: in-cell touch reset, toggled by the LCM driver */
+	mtkfb_pins_tp_rst_out0: mtkfb_pins_tp_rst_out0_gpio {
+		pins_cmd_dat {
+			pinmux = <0xae00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	mtkfb_pins_tp_rst_out1: mtkfb_pins_tp_rst_out1_gpio {
+		pins_cmd_dat {
+			pinmux = <0xae00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO45: LCM reset */
+	mtkfb_pins_lcm_reset0: lcm_rst_out0_gpio {
+		pins_cmd_dat {
+			pinmux = <0x2d00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	mtkfb_pins_lcm_reset1: lcm_rst_out1_gpio {
+		pins_cmd_dat {
+			pinmux = <0x2d00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO176: OCP2131 ENP */
+	mtkfb_pins_lcd_bias_enp0: mtkfb_pins_lcd_bias_enp0_gpio {
+		pins_cmd_dat {
+			pinmux = <0xb000>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	mtkfb_pins_lcd_bias_enp1: mtkfb_pins_lcd_bias_enp1_gpio {
+		pins_cmd_dat {
+			pinmux = <0xb000>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO5: OCP2131 ENN */
+	mtkfb_pins_lcd_bias_enn0: mtkfb_pins_lcd_bias_enn0_gpio {
+		pins_cmd_dat {
+			pinmux = <0x0500>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	mtkfb_pins_lcd_bias_enn1: mtkfb_pins_lcd_bias_enn1_gpio {
+		pins_cmd_dat {
+			pinmux = <0x0500>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+};
+
+&mtkfb {
+	pinctrl-names = "mode_te_gpio", "mode_te_te",
+			"tp_rst_out0_gpio", "tp_rst_out1_gpio",
+			"lcm_rst_out0_gpio", "lcm_rst_out1_gpio",
+			"lcd_bias_enp0_gpio", "lcd_bias_enp1_gpio",
+			"lcd_bias_enn0_gpio", "lcd_bias_enn1_gpio";
+	pinctrl-0 = <&mtkfb_pins_mode_te_gpio>;
+	pinctrl-1 = <&mtkfb_pins_mode_te_te>;
+	pinctrl-2 = <&mtkfb_pins_tp_rst_out0>;
+	pinctrl-3 = <&mtkfb_pins_tp_rst_out1>;
+	pinctrl-4 = <&mtkfb_pins_lcm_reset0>;
+	pinctrl-5 = <&mtkfb_pins_lcm_reset1>;
+	pinctrl-6 = <&mtkfb_pins_lcd_bias_enp0>;
+	pinctrl-7 = <&mtkfb_pins_lcd_bias_enp1>;
+	pinctrl-8 = <&mtkfb_pins_lcd_bias_enn0>;
+	pinctrl-9 = <&mtkfb_pins_lcd_bias_enn1>;
+	status = "okay";
+};
+
+&dsi_te {
+	interrupt-parent = <&pio>;
+	interrupts = <44 IRQ_TYPE_EDGE_RISING 44 1>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* Camera                                                             */
+/* ------------------------------------------------------------------ */
+
+&pio {
+	camera_pins_cam0_mclk_on: camera_pins_cam0_mclk_on {
+		pins_cmd_dat {
+			pinmux = <0x6301>;	/* GPIO99 CMMCLK0 */
+		};
+	};
+
+	camera_pins_cam0_mclk_off: camera_pins_cam0_mclk_off {
+		pins_cmd_dat {
+			pinmux = <0x6300>;
+		};
+	};
+
+	camera_pins_cam1_mclk_on: camera_pins_cam1_mclk_on {
+		pins_cmd_dat {
+			pinmux = <0x6401>;	/* GPIO100 CMMCLK1 */
+		};
+	};
+
+	camera_pins_cam1_mclk_off: camera_pins_cam1_mclk_off {
+		pins_cmd_dat {
+			pinmux = <0x6400>;
+		};
+	};
+
+	/* GPIO101: cam0 reset */
+	camera_pins_cam0_rst0: cam0@0 {
+		pins_cmd_dat {
+			pinmux = <0x6500>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	camera_pins_cam0_rst1: cam0@1 {
+		pins_cmd_dat {
+			pinmux = <0x6500>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO97: cam0 power-down */
+	camera_pins_cam0_pnd0: cam0@2 {
+		pins_cmd_dat {
+			pinmux = <0x6100>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	camera_pins_cam0_pnd1: cam0@3 {
+		pins_cmd_dat {
+			pinmux = <0x6100>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO102: cam1 reset */
+	camera_pins_cam1_rst0: cam1@0 {
+		pins_cmd_dat {
+			pinmux = <0x6600>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	camera_pins_cam1_rst1: cam1@1 {
+		pins_cmd_dat {
+			pinmux = <0x6600>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* GPIO98: cam1 power-down */
+	camera_pins_cam1_pnd0: cam1@2 {
+		pins_cmd_dat {
+			pinmux = <0x6200>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+
+	camera_pins_cam1_pnd1: cam1@3 {
+		pins_cmd_dat {
+			pinmux = <0x6200>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	camera_pins_default: camdefault {
+	};
+
+	/* GPIO79: main AF enable */
+	camaf_pins_gpio_1: camaf@0 {
+		pins_cmd_dat {
+			pinmux = <0x4f00>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	camaf_pins_gpio_0: camaf@1 {
+		pins_cmd_dat {
+			pinmux = <0x4f00>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+};
+
+&kd_camera_hw1 {
+	pinctrl-names = "default",
+			"cam0_rst0", "cam0_rst1", "cam0_pnd0", "cam0_pnd1",
+			"cam1_rst0", "cam1_rst1", "cam1_pnd0", "cam1_pnd1",
+			"cam0_mclk_on", "cam0_mclk_off",
+			"cam1_mclk_on", "cam1_mclk_off";
+	pinctrl-0 = <&camera_pins_default>;
+	pinctrl-1 = <&camera_pins_cam0_rst0>;
+	pinctrl-2 = <&camera_pins_cam0_rst1>;
+	pinctrl-3 = <&camera_pins_cam0_pnd0>;
+	pinctrl-4 = <&camera_pins_cam0_pnd1>;
+	pinctrl-5 = <&camera_pins_cam1_rst0>;
+	pinctrl-6 = <&camera_pins_cam1_rst1>;
+	pinctrl-7 = <&camera_pins_cam1_pnd0>;
+	pinctrl-8 = <&camera_pins_cam1_pnd1>;
+	pinctrl-9 = <&camera_pins_cam0_mclk_on>;
+	pinctrl-10 = <&camera_pins_cam0_mclk_off>;
+	pinctrl-11 = <&camera_pins_cam1_mclk_on>;
+	pinctrl-12 = <&camera_pins_cam1_mclk_off>;
+	vcama-supply = <&mt_pmic_vcama_ldo_reg>;
+	vcama_sub-supply = <&mt_pmic_vcama_ldo_reg>;
+	vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
+	vcamd_sub-supply = <&mt_pmic_vcamd_ldo_reg>;
+	vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+	vcamio_sub-supply = <&mt_pmic_vcamio_ldo_reg>;
+	cam0_vcama-supply = <&mt_pmic_vcama_ldo_reg>;
+	cam1_vcama-supply = <&mt_pmic_vcama_ldo_reg>;
+	cam0_vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
+	cam1_vcamd-supply = <&mt_pmic_vcamd_ldo_reg>;
+	cam0_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+	cam1_vcamio-supply = <&mt_pmic_vcamio_ldo_reg>;
+	cam0_enable_sensor = "s5k3p3sx_mipi_raw imx376_mipi_raw";
+	cam1_enable_sensor = "ov5670_mipi_raw";
+	status = "okay";
+};
+
+&camera_af_hw_node {
+	pinctrl-names = "camaf_m1_gpio_on", "camaf_m1_gpio_off";
+	pinctrl-0 = <&camaf_pins_gpio_1>;
+	pinctrl-1 = <&camaf_pins_gpio_0>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* PMIC LDOs (labels from mediatek/mt6357.dtsi)                       */
+/* ------------------------------------------------------------------ */
+
+&mt_pmic_vcama_ldo_reg {
+	regulator-name = "vcama";
+	regulator-default-on = <1>;
+	status = "okay";
+};
+
+&mt_pmic_vsim1_ldo_reg {
+	regulator-name = "vsim1";
+	regulator-default-on = <1>;
+	status = "okay";
+};
+
+&mt_pmic_vsim2_ldo_reg {
+	regulator-name = "vsim2";
+	regulator-default-on = <1>;
+	status = "okay";
+};
+
+&mt_pmic_vcamd_ldo_reg {
+	regulator-name = "vcamd";
+	regulator-default-on = <1>;
+	status = "okay";
+};
+
+&mt_pmic_vcamio_ldo_reg {
+	regulator-name = "vcamio";
+	regulator-default-on = <1>;
+	status = "okay";
+};
+
+&mt_pmic_vldo28_ldo_reg {
+	regulator-name = "vldo28";
+	regulator-default-on = <1>;
+	status = "okay";
+};
+
+/* ------------------------------------------------------------------ */
+/* AUXADC / clock buffer / misc EINTs                                 */
+/* ------------------------------------------------------------------ */
+
+&auxadc {
+	adc_channel@ {
+		compatible = "mediatek,adc_channel";
+		mediatek,temperature0 = <0>;
+		mediatek,temperature1 = <1>;
+		mediatek,adc_fdd_rf_params_dynamic_custom_ch = <2>;
+		status = "okay";
+	};
+};
+
+&md_auxadc {
+	io-channels = <&auxadc 2>;
+};
+
+&pmic_clock_buffer_ctrl {
+	mediatek,clkbuf-quantity = <7>;
+	mediatek,clkbuf-config = <2 1 1 2 0 0 0>;
+	mediatek,clkbuf-driving-current = <1 1 1 1 1 1 1>;
+	status = "okay";
+};
+
+&gpio_usage_mapping {
+	GPIO_SIM2_SIO = <&pio 35 0>;
+	GPIO_SIM2_SRST = <&pio 36 0>;
+	GPIO_SIM2_SCLK = <&pio 37 0>;
+	GPIO_SIM1_SCLK = <&pio 38 0>;
+	GPIO_SIM1_SRST = <&pio 39 0>;
+	GPIO_SIM1_SIO = <&pio 40 0>;
+	GPIO_SIM2_HOT_PLUG = <&pio 46 0>;
+	GPIO_SIM1_HOT_PLUG = <&pio 47 0>;
+};
+
+&msdc1_ins {
+	interrupt-parent = <&pio>;
+	interrupts = <1 IRQ_TYPE_LEVEL_HIGH 1 0>;
+	deb-gpios = <&pio 1 0>;
+	debounce = <64000>;
+	status = "okay";
+};
+
+&mrdump_ext_rst {
+	interrupt-parent = <&pio>;
+	interrupts = <2 IRQ_TYPE_LEVEL_LOW 2 0>;
+	deb-gpios = <&pio 2 0>;
+	debounce = <512000>;
+	status = "okay";
+};
+
+&subpmic_pmu_eint {
+	interrupt-parent = <&pio>;
+	interrupts = <11 IRQ_TYPE_EDGE_FALLING 11 0>;
+	status = "okay";
+};
+
+&tcpc_pd {
+	interrupt-parent = <&pio>;
+	interrupts = <41 IRQ_TYPE_EDGE_FALLING 41 0>;
+	status = "okay";
+};
+
+&main_pmic {
+	interrupt-parent = <&pio>;
+	interrupts = <144 IRQ_TYPE_LEVEL_HIGH 144 1>;
+	status = "okay";
+};
+
+&md1_sim1_hot_plug_eint {
+	compatible = "mediatek,md1_sim1_hot_plug_eint-eint";
+	interrupts = <0 8>;
+	debounce = <0 10000>;
+	dedicated = <0 0>;
+	src_pin = <0 1>;
+	sockettype = <0 0>;
+	status = "okay";
+};
+
+&md1_sim2_hot_plug_eint {
+	compatible = "mediatek,md1_sim2_hot_plug_eint-eint";
+	interrupts = <1 8>;
+	debounce = <1 0>;
+	dedicated = <1 0>;
+	src_pin = <1 2>;
+	sockettype = <1 0>;
+	status = "okay";
+};
+
+
+&gpio {
+	gpio_init_default = [
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 02 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 03 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 04 00 00 00 05 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 05
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 06 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 08 00 00 00 07 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 09
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 0a 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 0b 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 0c 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 0d
+		00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 0e 00 00 00 03
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 0f 00 00 00 03 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 10 00 00 00 03 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 11
+		00 00 00 02 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 12 00 00 00 02
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 13 00 00 00 02 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 14 00 00 00 02 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 15
+		00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 16 00 00 00 03
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 17 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 18 00 00 00 03 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 19
+		00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 1a 00 00 00 03
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 1b 00 00 00 03 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 1c 00 00 00 03 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 1d
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 1e 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 1f 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 20 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 21
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 22 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 23 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 24 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 25
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 26 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 27 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 28 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 29
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 2a 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 2b 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 2c 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 2d
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 2e 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 2f 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 30 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 31
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 32 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 33 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 34 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 35
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 36 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 37 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 38 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 39
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 3a 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 3b 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 3c 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 3d
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 3e 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 3f 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 40 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 41
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 42 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 43 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 44 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 45
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 46 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 47 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 48 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 49
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 4a 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 4b 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 4c 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 4d
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 4e 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 4f 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 50 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 51
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 52 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 53 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 54 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 55
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 56 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 57 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 58 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 59
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 5a 00 00 00 02
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 5b 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 5c 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5d
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 5e 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 5f 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 60 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 61
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 62 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 63 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 64 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 65
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 66 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 67 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 68 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 69
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 6a 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 6b 00 00 00 02 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 6c 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 6d
+		00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 6e 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 6f 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 70 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 71
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 72 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 73 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 74 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 75
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 76 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 77 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 78 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 79
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 7a 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 7b 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 7c 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 7d
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 7e 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 7f 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 01
+		00 00 00 80 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 81
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 82 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 83 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 01
+		00 00 00 84 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 85
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 86 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 01 00 00 00 87 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 88 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 89
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 8a 00 00 00 01
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 8b 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 8c 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 8d
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 8e 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 8f 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 90 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 91
+		00 00 00 01 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 92 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 93 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 94 00 00 00 01 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 95
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 96 00 00 00 06
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 97 00 00 00 06 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 98 00 00 00 05 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 99
+		00 00 00 05 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 9a 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 9b 00 00 00 07 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 9c 00 00 00 07 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 9d
+		00 00 00 07 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 9e 00 00 00 07
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 9f 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 a0 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 a1
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 01 00 00 00 01 00 00 00 a2 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 01 00 00 00 a3 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 a4 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 a5
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 a6 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 a7 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 a8 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 a9
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 aa 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 ab 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 ac 00 00 00 00 00 00 00 01 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ad
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 ae 00 00 00 00
+		00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 af 00 00 00 00 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 b0 00 00 00 00 00 00 00 01 00 00 00 01
+		00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 b1
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 00 00 00 00 b2 00 00 00 00
+		00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 b3 00 00 00 00 00 00 00 00
+		00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00
+	];
+};
+
+&flashlights_dummy_gpio {
+	pinctrl-names = "default", "flash_mode_low", "flash_mode_high",
+		"flash_en_low", "flash_en_high", "sub_en_low", "sub_en_high",
+		"flash_torch_low", "flash_torch_high", "led_green_low",
+		"led_green_high", "led_red_low", "led_red_high";
+	pinctrl-0 = <&flashlights_pins_default>;
+	pinctrl-1 = <&flash_mode_out0>;
+	pinctrl-2 = <&flash_mode_out1>;
+	pinctrl-3 = <&flash_en_out0>;
+	pinctrl-4 = <&flash_en_out1>;
+	pinctrl-5 = <&sub_en_out0>;
+	pinctrl-6 = <&sub_en_out1>;
+	pinctrl-7 = <&torch_en_out0>;
+	pinctrl-8 = <&torch_en_out1>;
+	pinctrl-9 = <&led_green_out0>;
+	pinctrl-10 = <&led_green_out1>;
+	pinctrl-11 = <&led_red_out0>;
+	pinctrl-12 = <&led_red_out1>;
+	status = "okay";
+};
+
+&pio {
+	flashlights_pins_default: flashlightsdefault {
+	};
+	flash_mode_out0: flash_mode_low {
+	};
+	flash_mode_out1: flash_mode_high {
+	};
+	flash_en_out0: flash_en_low {
+	};
+	flash_en_out1: flash_en_high {
+	};
+	sub_en_out0: sub_en_low {
+		pins_cmd_dat {
+			pinmux = <0xb200>;
+			slew-rate = <1>;
+			output-low;
+		};
+	};
+	sub_en_out1: sub_en_high {
+		pins_cmd_dat {
+			pinmux = <0xb200>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+	torch_en_out0: torch_en_low {
+	};
+	torch_en_out1: torch_en_high {
+	};
+	led_green_out0: led_green_low {
+	};
+	led_green_out1: led_green_high {
+	};
+	led_red_out0: led_red_low {
+	};
+	led_red_out1: led_red_high {
+	};
+};
+
+/*End of this file, DO NOT ADD ANYTHING HERE*/

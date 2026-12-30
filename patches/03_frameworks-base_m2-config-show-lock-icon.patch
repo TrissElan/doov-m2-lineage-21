@@ -1,0 +1,29 @@
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index 2124ad9ed..dcf775f0c 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1013,4 +1013,6 @@
+ 
+     <!-- Whether volume panel should use the large screen layout or not -->
+     <bool name="volume_panel_is_large_screen">false</bool>
++    <!-- Whether to show the lock icon on the bottom of the lockscreen -->
++    <bool name="config_show_lock_icon">true</bool>
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/keyguard/LockIconViewController.java b/packages/SystemUI/src/com/android/keyguard/LockIconViewController.java
+index 8e9815085..0a74a659d 100644
+--- a/packages/SystemUI/src/com/android/keyguard/LockIconViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/LockIconViewController.java
+@@ -352,6 +352,13 @@ public class LockIconViewController implements Dumpable {
+     }
+ 
+     private void updateVisibility() {
++        if (!mResources.getBoolean(R.bool.config_show_lock_icon)) {
++            mView.clearIcon();
++            mView.setVisibility(View.GONE);
++            mView.setContentDescription(null);
++            mView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++            return;
++        }
+         if (!mIsKeyguardShowing && !mIsDozing) {
+             mView.setVisibility(View.INVISIBLE);
+             return;

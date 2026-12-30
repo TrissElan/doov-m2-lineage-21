@@ -1,0 +1,19 @@
+on early-init
+    write /sys/module/musb_hdrc/parameters/kernel_init_done 1
+    setprop sys.usb.controller musb-hdrc
+    setprop sys.usb.ffs.aio_compat 1
+    setprop sys.usb.configfs 1
+
+on init
+    symlink /dev/block/by-name/para /dev/block/by-name/misc
+    chown system system /sys/class/leds/lcd-backlight/brightness
+    chmod 0660 /sys/class/leds/lcd-backlight/brightness
+
+on fs
+    write /sys/class/udc/musb-hdrc/device/cmode 2
+
+on post-fs
+    symlink /dev/block/mmcblk0boot0 /dev/block/platform/bootdevice/by-name/preloader_a
+    symlink /dev/block/mmcblk0boot1 /dev/block/platform/bootdevice/by-name/preloader_b
+    symlink /dev/block/mmcblk0boot0 /dev/block/by-name/preloader_a
+    symlink /dev/block/mmcblk0boot1 /dev/block/by-name/preloader_b

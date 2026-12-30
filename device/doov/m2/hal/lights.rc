@@ -1,0 +1,5 @@
+service vendor.lights-m2 /vendor/bin/hw/android.hardware.lights-service.m2
+    class hal
+    user system
+    group system
+    shutdown critical

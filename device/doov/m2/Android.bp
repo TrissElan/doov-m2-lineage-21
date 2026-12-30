@@ -1,0 +1,31 @@
+soong_namespace {
+    imports: ["hardware/mediatek"],
+}
+
+cc_binary {
+    name: "android.hardware.lights-service.m2",
+    vendor: true,
+    relative_install_path: "hw",
+    srcs: ["hal/Lights.cpp"],
+    shared_libs: [
+        "android.hardware.light-V2-ndk",
+        "libbase",
+        "libbinder_ndk",
+    ],
+    init_rc: ["hal/lights.rc"],
+    vintf_fragments: ["hal/lights.xml"],
+}
+
+cc_binary {
+    name: "android.hardware.memtrack-service.m2",
+    vendor: true,
+    relative_install_path: "hw",
+    srcs: ["hal/Memtrack.cpp"],
+    shared_libs: [
+        "android.hardware.memtrack-V1-ndk",
+        "libbase",
+        "libbinder_ndk",
+    ],
+    init_rc: ["hal/memtrack.rc"],
+    vintf_fragments: ["hal/memtrack.xml"],
+}

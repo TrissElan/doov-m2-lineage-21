@@ -1,0 +1,5 @@
+runtime_resource_overlay {
+    name: "DialerResM2",
+    sdk_version: "current",
+    product_specific: true,
+}

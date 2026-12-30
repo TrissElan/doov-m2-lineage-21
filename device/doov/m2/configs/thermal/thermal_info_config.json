@@ -1,0 +1,25 @@
+{
+    "Sensors": [
+        {
+            "Name": "mtktscpu",
+            "Type": "CPU",
+            "Multiplier": 0.001,
+            "PollingDelay": 2000,
+            "PassiveDelay": 1000,
+            "SendCallback": true,
+            "HotThreshold": ["NAN", 65, 72, 80, 88, "NAN", "NAN"],
+            "HotHysteresis": [0, 3, 3, 3, 3, 0, 0]
+        },
+        {
+            "Name": "mtktsbattery",
+            "Type": "BATTERY",
+            "Multiplier": 0.001,
+            "PollingDelay": 5000,
+            "PassiveDelay": 2000,
+            "SendCallback": true,
+            "HotThreshold": ["NAN", 38, 41, 44, 48, "NAN", "NAN"],
+            "HotHysteresis": [0, 1, 1, 1, 1, 0, 0]
+        }
+    ],
+    "CoolingDevices": []
+}

@@ -1,0 +1,72 @@
+diff --git a/recovery_ui/screen_ui.cpp b/recovery_ui/screen_ui.cpp
+index be2650f..ae1cfcb 100644
+--- a/recovery_ui/screen_ui.cpp
++++ b/recovery_ui/screen_ui.cpp
+@@ -86,6 +86,9 @@ TextMenu::TextMenu(bool wrappable, size_t max_length,
+   for (size_t i = 0; i < items_count; ++i) {
+     text_items_.emplace_back(items[i].substr(0, max_item_length_));
+   }
++  if (!text_headers_.empty()) {
++    text_items_.emplace_back("Back");
++  }
+ 
+   CHECK(!text_items_.empty());
+ }
+@@ -127,7 +130,7 @@ int TextMenu::Select(int sel) {
+   CHECK_LE(ItemsCount(), static_cast<size_t>(std::numeric_limits<int>::max()));
+   int count = ItemsCount();
+ 
+-  int min = IsMain() ? 0 : -1; // -1 is back arrow
++  int min = 0;
+ 
+   if (sel < min) {
+     selection_ = wrappable() ? count - 1 : min;
+@@ -841,14 +844,7 @@ void ScreenRecoveryUI::draw_menu_and_text_buffer_locked(
+     DrawSurface(logo.get(), 0, 0, logo_width, logo_height, centered_x, y);
+     y += logo_height;
+ 
+-    if (!menu_->IsMain()) {
+-      auto icon_w = gr_get_width(back_icon_.get());
+-      auto icon_h = gr_get_height(back_icon_.get());
+-      auto icon_x = centered_x / 2 - icon_w / 2;
+-      auto icon_y = y - logo_height / 2 - icon_h / 2;
+-      gr_blit(back_icon_sel_ && menu_->selection() == -1 ? back_icon_sel_.get() : back_icon_.get(),
+-              0, 0, icon_w, icon_h, icon_x, icon_y);
+-    }
++
+ 
+     int x = margin_width_ + kMenuIndent;
+     if (!title_lines_.empty()) {
+@@ -1528,21 +1524,7 @@ int ScreenRecoveryUI::SelectMenu(const Point& p) {
+   int new_sel = Device::kNoAction;
+   std::lock_guard<std::mutex> lg(updateMutex);
+   if (menu_) {
+-    if (!menu_->IsMain()) {
+-      // Back arrow hitbox
+-      const static int logo_width = gr_get_width(lineage_logo_.get());
+-      const static int logo_height = gr_get_height(lineage_logo_.get());
+-      const static int icon_w = gr_get_width(back_icon_.get());
+-      const static int icon_h = gr_get_height(back_icon_.get());
+-      const static int centered_x = ScreenWidth() / 2 - logo_width / 2;
+-      const static int icon_x = centered_x / 2 - icon_w / 2;
+-      const static int icon_y = margin_height_ + logo_height / 2 - icon_h / 2;
+-
+-      if (point.x() >= icon_x && point.x() <= icon_x + icon_w &&
+-          point.y() >= icon_y && point.y() <= icon_y + icon_h) {
+-        return Device::kGoBack;
+-      }
+-    }
++
+ 
+     if (point.y() >= menu_start_y_ &&
+         point.y() < menu_start_y_ + menu_->ItemsCount() * MenuItemHeight()) {
+@@ -1639,7 +1621,8 @@ size_t ScreenRecoveryUI::ShowMenu(std::unique_ptr<Menu>&& menu, bool menu_only,
+           selected = ScrollMenu(1);
+           break;
+         case Device::kInvokeItem:
+-          if (selected < 0) {
++          if (selected < 0 ||
++              (!menu_->IsMain() && selected == static_cast<int>(menu_->ItemsCount()) - 1)) {
+             chosen_item = Device::kGoBack;
+           } else {
+             chosen_item = selected;

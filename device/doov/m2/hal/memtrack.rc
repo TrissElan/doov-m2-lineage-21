@@ -1,0 +1,4 @@
+service vendor.memtrack-m2 /vendor/bin/hw/android.hardware.memtrack-service.m2
+    class hal
+    user graphics
+    group system

@@ -1,0 +1,98 @@
+#!/system/bin/sh
+export PATH="/system/bin:/sbin:$PATH"
+# DOOV M2 (mt6765) A/B low-level firmware copy-partitions script
+# Copies 7 non-OTA firmware partitions from the active slot to the inactive slot.
+
+OUTFD="$2"
+ZIPFILE="$3"
+
+ui_print() {
+    echo "ui_print $1" > "/proc/self/fd/$OUTFD"
+    echo "ui_print" > "/proc/self/fd/$OUTFD"
+}
+
+abort() {
+    ui_print "ERROR: $1"
+    exit 1
+}
+
+ui_print "========================================"
+ui_print " DOOV M2 A/B Firmware Copy-Partitions"
+ui_print "========================================"
+
+HW="$(getprop ro.boot.hardware)"
+[ -z "$HW" ] && HW="$(getprop ro.hardware)"
+if [ "$HW" != "mt6765" ]; then
+    abort "Unsupported hardware ($HW). Expected mt6765 (DOOV M2)."
+fi
+
+DEV="$(getprop ro.product.device)"
+[ -z "$DEV" ] && DEV="$(getprop ro.build.product)"
+VDEV="$(getprop ro.product.vendor.device)"
+BOARD="$(getprop ro.product.board)"
+if [ "$DEV" != "m2" ] && [ "$BOARD" != "k62v1_64_bsp" ] && [ "$VDEV" != "M40_Plus_ROW" ]; then
+    abort "Unsupported device (device='$DEV', vendor.device='$VDEV', board='$BOARD'). Expected DOOV M2 (m2 / k62v1_64_bsp)."
+fi
+
+SLOT="$(getprop ro.boot.slot_suffix)"
+if [ -z "$SLOT" ]; then
+    for tok in $(cat /proc/cmdline); do
+        case "$tok" in
+            androidboot.slot_suffix=*) SLOT="${tok#androidboot.slot_suffix=}" ;;
+        esac
+    done
+fi
+
+case "$SLOT" in
+    _a) SRC="_a"; DST="_b" ;;
+    _b) SRC="_b"; DST="_a" ;;
+    *)  abort "Could not determine active slot (got '$SLOT')." ;;
+esac
+
+ui_print "Active slot:   $SRC (source)"
+ui_print "Inactive slot: $DST (target)"
+
+PARTITIONS="lk tee gz scp sspm spmfw md1img"
+BY_NAME="/dev/block/by-name"
+
+for p in $PARTITIONS; do
+    [ -e "$BY_NAME/${p}${SRC}" ] || abort "Missing source partition: ${p}${SRC}"
+    [ -e "$BY_NAME/${p}${DST}" ] || abort "Missing target partition: ${p}${DST}"
+done
+
+COPIED=0
+SKIPPED=0
+
+for p in $PARTITIONS; do
+    SDEV="$BY_NAME/${p}${SRC}"
+    DDEV="$BY_NAME/${p}${DST}"
+
+    # Safety check: refuse to copy if source header (first 4 KiB) is all zeros
+    NZ="$(dd if="$SDEV" bs=4096 count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n0')"
+    if [ -z "$NZ" ]; then
+        abort "Source ${p}${SRC} appears empty (all zeros). Refusing to overwrite ${p}${DST}."
+    fi
+
+    SHASH="$(sha256sum "$SDEV" | cut -d' ' -f1)"
+    DHASH="$(sha256sum "$DDEV" | cut -d' ' -f1)"
+    if [ "$SHASH" = "$DHASH" ]; then
+        ui_print "SKIP  ${p}${SRC} -> ${p}${DST} (already identical)"
+        SKIPPED=$((SKIPPED + 1))
+        continue
+    fi
+
+    ui_print "COPY  ${p}${SRC} -> ${p}${DST}..."
+    dd if="$SDEV" of="$DDEV" bs=1048576 2>/dev/null || abort "dd failed for ${p}"
+    sync
+
+    DHASH_NEW="$(sha256sum "$DDEV" | cut -d' ' -f1)"
+    if [ "$SHASH" != "$DHASH_NEW" ]; then
+        abort "SHA-256 mismatch after copying ${p} ($SHASH != $DHASH_NEW)"
+    fi
+    ui_print "OK    ${p}${DST} verified (${DHASH_NEW%????????????????????????????????????????????????})"
+    COPIED=$((COPIED + 1))
+done
+
+sync
+ui_print "Done: copied=$COPIED, skipped=$SKIPPED (all 7 partitions verified)."
+exit 0

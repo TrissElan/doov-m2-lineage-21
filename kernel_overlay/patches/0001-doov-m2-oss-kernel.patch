@@ -1,0 +1,2113 @@
+diff --git a/Makefile b/Makefile
+index 7c9b8a5a8..7a9ce1ee6 100644
+--- a/Makefile
++++ b/Makefile
+@@ -501,8 +501,12 @@ ifneq ($(KBUILD_SRC),)
+ endif
+ 
+ ifeq ($(cc-name),clang)
+-ifneq ($(CROSS_COMPILE),)
++ifneq ($(CLANG_TRIPLE),)
++CLANG_FLAGS	+= --target=$(notdir $(CLANG_TRIPLE:%-=%))
++else ifneq ($(CROSS_COMPILE),)
+ CLANG_FLAGS	+= --target=$(notdir $(CROSS_COMPILE:%-=%))
++endif
++ifneq ($(CROSS_COMPILE),)
+ GCC_TOOLCHAIN_DIR := $(dir $(shell which $(CROSS_COMPILE)elfedit))
+ CLANG_FLAGS	+= --prefix=$(GCC_TOOLCHAIN_DIR)$(notdir $(CROSS_COMPILE))
+ GCC_TOOLCHAIN	:= $(realpath $(GCC_TOOLCHAIN_DIR)/..)
+@@ -765,7 +769,6 @@ ifdef CONFIG_INIT_STACK_ALL_ZERO
+ # https://bugs.llvm.org/show_bug.cgi?id=45497. These flags are subject to being
+ # renamed or dropped.
+ KBUILD_CFLAGS	+= -ftrivial-auto-var-init=zero
+-KBUILD_CFLAGS	+= -enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang
+ endif
+ 
+ KBUILD_CFLAGS   += $(call cc-option, -fno-var-tracking-assignments)
+diff --git a/arch/arm64/boot/dts/mediatek/Makefile b/arch/arm64/boot/dts/mediatek/Makefile
+index 4107323f1..d6fca57ad 100644
+--- a/arch/arm64/boot/dts/mediatek/Makefile
++++ b/arch/arm64/boot/dts/mediatek/Makefile
+@@ -1,4 +1,11 @@
+ # SPDX-License-Identifier: GPL-2.0
+ dtb-$(CONFIG_ARCH_MEDIATEK) += auto2712p1v1-ivi-boot.dtb
++dtb-$(CONFIG_MACH_MT6765) += mt6765.dtb
++dtb-$(CONFIG_MACH_MT6765) += m2.dtbo
++DTC_FLAGS_mt6765 += -@
++
++# 4.19 scripts/Makefile.lib only provides a %.dtb rule
++$(obj)/%.dtbo: $(src)/%.dts $(DTC) FORCE
++	$(call if_changed_dep,dtc)
+ dtb-$(CONFIG_ARCH_MEDIATEK) += auto2712p1v1-ivi-nand-boot.dtb
+ 
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dts b/arch/arm64/boot/dts/mediatek/mt6765.dts
+index fde5c1523..32da8b0d4 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dts
+@@ -3321,17 +3321,17 @@ firmware_class.path=/vendor/firmware";
+ 		compatible = "mediatek,flashlight_core";
+ 	};
+ 
+-	flashlights_mt6370: flashlights_mt6370 {
+-		compatible = "mediatek,flashlights_mt6370";
+-		decouple = <0>;
++	flashlights_dummy_gpio: flashlights_dummy_gpio {
++		compatible = "mediatek,flashlights_dummy_gpio";
++		decouple = <1>;
+ 		channel@1 {
+ 			type = <0>;
+ 			ct = <0>;
+ 			part = <0>;
+ 		};
+ 		channel@2 {
+-			type = <0>;
+-			ct = <1>;
++			type = <1>;
++			ct = <0>;
+ 			part = <0>;
+ 		};
+ 	};
+@@ -3538,8 +3538,7 @@ firmware_class.path=/vendor/firmware";
+ 
+ 	extcon_usb: extcon_usb {
+ 		compatible = "mediatek,extcon-usb";
+-		charger = <&mt6370_chg>;
+-		vbus-supply = <&otg_vbus>;
++		charger = <&mtk_charger_type>;
+ 		vbus-voltage = <5000000>;
+ 		vbus-current = <1800000>;
+ 		dev-conn = <&usb>;
+diff --git a/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/include/rogue/rgx_fwif_km.h b/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/include/rogue/rgx_fwif_km.h
+index b8f273f8d..029a9b950 100644
+--- a/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/include/rogue/rgx_fwif_km.h
++++ b/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/include/rogue/rgx_fwif_km.h
+@@ -761,6 +761,7 @@ typedef struct RGXFWIF_FWCOMMONCONTEXT_
+ 	IMG_UINT32				ui32FWComCtxFlags;
+ 	IMG_UINT32				ui32Priority;
+ 	IMG_UINT32				ui32PrioritySeqNum;
++	IMG_UINT32				ui32FwPriorityReserved;				/*!< +0x50 FW internal counter (matches DOOV M2 stock rgx.fw) */
+ 
+ 	/* References to the host side originators */
+ 	IMG_UINT32				ui32ServerCommonContextID;			/*!< the Server Common Context */
+diff --git a/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/system/rogue/rgx_mtk/mt6765/mtk_mfgsys.c b/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/system/rogue/rgx_mtk/mt6765/mtk_mfgsys.c
+index da45be95e..e62c69a60 100644
+--- a/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/system/rogue/rgx_mtk/mt6765/mtk_mfgsys.c
++++ b/drivers/gpu/mediatek/gpu_rgx/m1.13ED5776728/services/system/rogue/rgx_mtk/mt6765/mtk_mfgsys.c
+@@ -402,14 +402,14 @@ static IMG_BOOL MTKDoGpuDVFS(IMG_UINT32 ui32NewFreqID, IMG_BOOL bIdleDevice)
+ 	if (ui32NewFreqID == mt_gpufreq_get_cur_freq_index())
+ 		return IMG_FALSE;
+ 
+-	ui32RGXDevIdx = MTKGetRGXDevIdx();
+-	if (ui32RGXDevIdx == MTK_RGX_DEVICE_INDEX_INVALID)
++	PVRSRV_DEVICE_NODE *psDevNode = MTKGetRGXDevNode();
++	if (!psDevNode)
+ 		return IMG_FALSE;
+ 
+-	eResult = PVRSRVDevicePreClockSpeedChange(ui32RGXDevIdx,
++	eResult = PVRSRVDevicePreClockSpeedChange(psDevNode,
+ 			bIdleDevice, (void *)NULL);
+ 	if ((eResult == PVRSRV_OK) || (eResult == PVRSRV_ERROR_RETRY)) {
+-		PVRSRVGetDevicePowerState(ui32RGXDevIdx, &ePowerState);
++		PVRSRVGetDevicePowerState(psDevNode, &ePowerState);
+ 		if (ePowerState != PVRSRV_DEV_POWER_STATE_ON)
+ 			MTKEnableMfgClock(IMG_FALSE);
+ 
+@@ -418,7 +418,7 @@ static IMG_BOOL MTKDoGpuDVFS(IMG_UINT32 ui32NewFreqID, IMG_BOOL bIdleDevice)
+ 		ui32GPUFreq = mt_gpufreq_get_frequency_by_level(ui32CurFreqID);
+ 		gpu_freq = ui32GPUFreq;
+ 
+-		MTKWriteBackFreqToRGX(ui32RGXDevIdx, ui32GPUFreq);
++		MTKWriteBackFreqToRGX(psDevNode, ui32GPUFreq);
+ 
+ #ifdef MTK_DEBUG
+ 	if (gpu_debug_enable)
+@@ -430,7 +430,7 @@ static IMG_BOOL MTKDoGpuDVFS(IMG_UINT32 ui32NewFreqID, IMG_BOOL bIdleDevice)
+ 			MTKDisableMfgClock(IMG_TRUE);
+ 
+ 		if (eResult == PVRSRV_OK)
+-			PVRSRVDevicePostClockSpeedChange(ui32RGXDevIdx,
++			PVRSRVDevicePostClockSpeedChange(psDevNode,
+ 			bIdleDevice, (void *)NULL);
+ 
+ 		return IMG_TRUE;
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index b520d6cbf..f586fb447 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -67,6 +67,9 @@ endif
+ ifeq ($(CONFIG_TOUCHSCREEN_GOODIX_BRL),y)
+ obj-$(CONFIG_TOUCHSCREEN_MTK)		+= mediatek/
+ endif
++ifeq ($(CONFIG_TOUCHSCREEN_MTK_AXS_DRIVER),y)
++obj-$(CONFIG_TOUCHSCREEN_MTK)		+= mediatek/
++endif
+ obj-$(CONFIG_TOUCHSCREEN_MTK_NT36572_COMMON)   +=  nt36572_common/
+ obj-$(CONFIG_TOUCHSCREEN_MIGOR)		+= migor_ts.o
+ obj-$(CONFIG_TOUCHSCREEN_MMS114)	+= mms114.o
+diff --git a/drivers/input/touchscreen/mediatek/Kconfig b/drivers/input/touchscreen/mediatek/Kconfig
+index 1e2c322d9..5779a506a 100644
+--- a/drivers/input/touchscreen/mediatek/Kconfig
++++ b/drivers/input/touchscreen/mediatek/Kconfig
+@@ -200,6 +200,7 @@ config TOUCHSCREEN_GOODIX_BRL
+ 
+ 	  If build module, say M.
+ 	  If unsure, say N.
++source "drivers/input/touchscreen/mediatek/axs_ts/Kconfig"
+ source "drivers/input/touchscreen/mediatek/goodix_berlin_driver/Kconfig"
+ 
+ endif
+diff --git a/drivers/input/touchscreen/mediatek/Makefile b/drivers/input/touchscreen/mediatek/Makefile
+index 737611f42..464f07f82 100644
+--- a/drivers/input/touchscreen/mediatek/Makefile
++++ b/drivers/input/touchscreen/mediatek/Makefile
+@@ -23,5 +23,6 @@ obj-$(CONFIG_TOUCHSCREEN_HIMAX_I2C)	+=  hxchipset/
+ obj-$(CONFIG_TOUCHSCREEN_MTK_FOCALTECH_FHD)	+=  focaltech_fhd_touch/
+ obj-$(CONFIG_TOUCHSCREEN_MTK_GT9157)    +=  GT9157/
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_CHIPSET_8789P1_8185P3)    +=  hxchipset_8789p1_8185p3/
++obj-$(CONFIG_TOUCHSCREEN_MTK_AXS_DRIVER)	+=  axs_ts/
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_CHIPSET) += hxchipset_hx83102p/
+ obj-$(CONFIG_TOUCHSCREEN_GOODIX_BRL) += goodix_berlin_driver/
+diff --git a/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c b/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c
+index d159ea25b..71784d56b 100644
+--- a/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c
++++ b/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c
+@@ -156,7 +156,7 @@ static int mcdi_stress_task(void *arg)
+ static void mcdi_stress_start(void)
+ {
+ 	int i;
+-	char name[16] = {0};
++	char name[24] = {0};
+ 
+ 	if (mcdi_stress_en)
+ 		return;
+diff --git a/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c b/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c
+index dedfd1482..4644d04be 100644
+--- a/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c
++++ b/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c
+@@ -177,7 +177,7 @@ void set_mcdi_idle_state(int cpu, int state)
+ 	mcdi_prof_set_idle_state(cpu, state);
+ }
+ 
+-int get_cluster_off_token(cpu)
++int get_cluster_off_token(int cpu)
+ {
+ 	unsigned long flags;
+ 	int cluster;
+diff --git a/drivers/misc/mediatek/c2k_usb/viatel_rawbulk.h b/drivers/misc/mediatek/c2k_usb/viatel_rawbulk.h
+index 392b6324e..b9ef421bf 100644
+--- a/drivers/misc/mediatek/c2k_usb/viatel_rawbulk.h
++++ b/drivers/misc/mediatek/c2k_usb/viatel_rawbulk.h
+@@ -69,10 +69,10 @@ struct rawbulk_function {
+ 	/* Controls */
+ 	spinlock_t lock;
+ 	int enable:1;
+-	int activated:1;	/* set when usb enabled */
++	unsigned int activated:1;	/* set when usb enabled */
+ 	int tty_opened:1;
+ 
+-	int initialized:1;	/* init-flag for activator worker */
++	unsigned int initialized:1;	/* init-flag for activator worker */
+ 	struct work_struct activator;	/* asynic transaction starter */
+ 
+ 	struct wakeup_source *keep_awake;
+diff --git a/drivers/misc/mediatek/connectivity/Kconfig b/drivers/misc/mediatek/connectivity/Kconfig
+old mode 100644
+new mode 100755
+index 2c87e3ae5..9e6d54719
+--- a/drivers/misc/mediatek/connectivity/Kconfig
++++ b/drivers/misc/mediatek/connectivity/Kconfig
+@@ -180,6 +180,21 @@ config MTK_COMBO_CHIP_CONSYS_6833
+ 	  is
+ 	  MT6833(BT/WIFI/GPS/FM combo chip)
+ 
++config MTK_COMBO_CHIP_CONSYS_6853
++	bool "MTK MT6853 combo chip support"
++	help
++	  this config is used to decided SOC consys version
++	  in current platform
++	  is
++	  MT6853(BT/WIFI/GPS/FM combo chip)
++
++config MTK_COMBO_CHIP_CONSYS_6873
++	bool "MTK MT6873 combo chip support"
++	help
++	  this config is used to decided SOC consys version
++	  in current platform
++	  is
++	  MT6873(BT/WIFI/GPS/FM combo chip)
+ 
+ config MTK_COMBO_CHIP_CONSYS_6877
+ 	bool "MTK MT6877 combo chip support"
+@@ -189,6 +204,14 @@ config MTK_COMBO_CHIP_CONSYS_6877
+ 	  is
+ 	  MT6877(BT/WIFI/GPS/FM combo chip)
+ 
++config MTK_COMBO_CHIP_CONSYS_6885
++	bool "MTK MT6885 combo chip support"
++	help
++	  this config is used to decided SOC consys version
++	  in current platform
++	  is
++	  MT6885(BT/WIFI/GPS/FM combo chip)
++
+ config MTK_COMBO_CHIP_CONSYS_6893
+ 	bool "MTK MT6893 combo chip support"
+ 	help
+@@ -220,6 +243,9 @@ config MTK_COMBO_CHIP
+ 	default "CONSYS_6779" if MTK_COMBO_CHIP_CONSYS_6779
+ 	default "CONSYS_6781" if MTK_COMBO_CHIP_CONSYS_6781
+ 	default "CONSYS_6833" if MTK_COMBO_CHIP_CONSYS_6833
++	default "CONSYS_6853" if MTK_COMBO_CHIP_CONSYS_6853
++	default "CONSYS_6873" if MTK_COMBO_CHIP_CONSYS_6873
++	default "CONSYS_6885" if MTK_COMBO_CHIP_CONSYS_6885
+ 	default "CONSYS_6893" if MTK_COMBO_CHIP_CONSYS_6893
+ 	default "CONSYS_6877" if MTK_COMBO_CHIP_CONSYS_6877
+ 	help
+@@ -413,12 +439,20 @@ config MTK_CONN_MT3337_CHIP_SUPPORT
+ 	  it is powered on by new gps driver.
+ 	  Otherwise we must close this config.
+ 
+-config MTK_CONNSYS_DEDICATED_LOG_PATH
+-	bool "Enable connsys log using dedicated path"
+-	default n
++config DRV_BUILD_IN
++	select MTK_COMBO_BT
++	select MTK_COMBO_WIFI
++	select MTK_COMBO_GPS
++	select MTK_FMRADIO
++	select MTK_GPS_SUPPORT
++	bool "Build wireless related module as inline"
++	default y
++	help
++		If enabled, this will force some module build as inline
++		
++config MTK_DISABLE_CONNECTIVITY_LOG
++	bool "Enable or Disable logging for Mediatek connectivity drivers"
++	default y
+ 	help
+-	  This will enable connsys log using dedicated path
+-	  1. There would be a common debug utility for collecting log
+-	     from connsys (by EMI or other specific path)
+-	  2. The scope may include (but not limited) Wi-Fi firmware log,
+-	     BT firmware log, GPS firmware log etc.
++		If enabled, this will silent logging.
++		
+diff --git a/drivers/misc/mediatek/connectivity/Makefile b/drivers/misc/mediatek/connectivity/Makefile
+old mode 100644
+new mode 100755
+index 3e61d7d75..c58c83a6e
+--- a/drivers/misc/mediatek/connectivity/Makefile
++++ b/drivers/misc/mediatek/connectivity/Makefile
+@@ -1,3 +1,4 @@
++subdir-ccflags-y += -Wno-error=unused-variable -Wno-error=strict-prototypes -Wno-error=unused-const-variable -Wno-error=unneeded-internal-declaration -Wno-error=unused-function
+ #
+ # Copyright (C) 2015 MediaTek Inc.
+ #
+@@ -14,95 +15,142 @@
+ # Connectivity combo driver
+ # If KERNELRELEASE is defined, we've been invoked from the
+ # kernel build system and can use its language.
+-ifneq ($(KERNELRELEASE),)
+-    subdir-ccflags-y += -I$(srctree)/
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/include
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/clkbuf/src
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/include/clkbuf_v1/$(MTK_PLATFORM)
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat/$(MTK_PLATFORM)/include
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat
++
++#
++# Rissu changes on 23 October 2024
++#
++TOP := $(srctree)/drivers/misc/mediatek/connectivity
++ifeq ($(TARGET_BUILD_VARIANT),)
++$(warning TARGET_BUILD_VARIANT is empty! Using default option.)
++TARGET_BUILD_VARIANT := user
++endif
++WMT_SRC_FOLDER := $(TOP)/common
++
++export TOP WMT_SRC_FOLDER TARGET_BUILD_VARIANT
++subdir-ccflags-y += -I$(srctree)/
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/include
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/clkbuf/src
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/include/clkbuf_v1/$(MTK_PLATFORM)
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat/$(MTK_PLATFORM)/include
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat
+ ifeq ($(CONFIG_MTK_PMIC_CHIP_MT6359),y)
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/pmic/include/mt6359
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/pmic/include/mt6359
+ endif
+ ifeq ($(CONFIG_MTK_PMIC_NEW_ARCH),y)
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/pmic/include
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/pmic/include
++endif
++subdir-ccflags-y += -I$(srctree)/drivers/mmc/core
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/eccci/$(MTK_PLATFORM)
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/eccci/
++subdir-ccflags-y += -I$(srctree)/drivers/clk/mediatek/
++subdir-ccflags-y += -I$(srctree)/drivers/pinctrl/mediatek/
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/power_throttling/
++
++# Do Nothing, move to standalone repo
++MODULE_NAME := connadp
++obj-$(CONFIG_MTK_COMBO) += $(MODULE_NAME).o
++
++$(MODULE_NAME)-objs += common/connectivity_build_in_adapter.o
++$(MODULE_NAME)-objs += common/wmt_build_in_adapter.o
++$(MODULE_NAME)-objs += power_throttling/adapter.o
++$(MODULE_NAME)-objs += power_throttling/core.o
++ifeq ($(CONFIG_CONN_PWR_DEBUG),y)
++$(MODULE_NAME)-objs += power_throttling/test.o
++endif
++
++ifeq ($(CONFIG_MTK_COMBO), y)
++ccflags-y += -D CFG_CONNADP_BUILD_IN
++endif
++$(info $$CONFIG_MTK_COMBO_CHIP is [${CONFIG_MTK_COMBO_CHIP}])
++MTK_PLATFORM_ID := $(patsubst CONSYS_%,%,$(subst ",,$(CONFIG_MTK_COMBO_CHIP)))
++$(info MTK_PLATFORM_ID is [${MTK_PLATFORM_ID}])
++
++ifneq (,$(filter $(CONFIG_MTK_COMBO_CHIP), "CONSYS_6885" "CONSYS_6893"))
++export MTK_COMBO_CHIP=CONNAC2X2_SOC3_0
++else ifneq (,$(filter $(CONFIG_MTK_COMBO_CHIP), "CONSYS_6779" "CONSYS_6873" "CONSYS_6853"))
++export MTK_COMBO_CHIP=CONNAC2X2
++else
++export MTK_COMBO_CHIP=CONNAC
++export BT_PLATFORM=connac1x
++endif
++
++# for gen4m options
++export CONFIG_MTK_COMBO_WIFI_HIF=axi
++export WLAN_CHIP_ID=$(MTK_PLATFORM_ID)
++export MTK_ANDROID_WMT=y
++export MTK_ANDROID_EMI=y
++export ADAPTOR_OPTS=$(MTK_COMBO_CHIP)
++
++WLAN_IP_SET_1_SERIES := 6765 6761 6885 6893
++WLAN_IP_SET_2_SERIES := 3967 6785
++WLAN_IP_SET_3_SERIES := 6779 6873 6853
++
++ifneq ($(filter $(WLAN_IP_SET_3_SERIES), $(WLAN_CHIP_ID)),)
++$(info WIFI_IP_SET is 3)
++export WIFI_IP_SET=3
++else ifneq ($(filter $(WLAN_IP_SET_2_SERIES), $(WLAN_CHIP_ID)),)
++$(info WIFI_IP_SET is 2)
++export WIFI_IP_SET=2
++else
++$(info WIFI_IP_SET is 1)
++export WIFI_IP_SET=1
+ endif
+-    subdir-ccflags-y += -I$(srctree)/drivers/mmc/core
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/eccci/$(MTK_PLATFORM)
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/eccci/
+-    subdir-ccflags-y += -I$(srctree)/drivers/clk/mediatek/
+-    subdir-ccflags-y += -I$(srctree)/drivers/pinctrl/mediatek/
+-    subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/power_throttling/
+-
+-    # Do Nothing, move to standalone repo
+-    MODULE_NAME := connadp
+-    obj-$(CONFIG_MTK_COMBO) += $(MODULE_NAME).o
+-
+-    $(MODULE_NAME)-objs += common/connectivity_build_in_adapter.o
+-    $(MODULE_NAME)-objs += common/wmt_build_in_adapter.o
+-    $(MODULE_NAME)-objs += power_throttling/adapter.o
+-    $(MODULE_NAME)-objs += power_throttling/core.o
+-    ifeq ($(CONFIG_CONN_PWR_DEBUG),y)
+-        $(MODULE_NAME)-objs += power_throttling/test.o
+-    endif
+-
+-    ifeq ($(CONFIG_MTK_COMBO), y)
+-        ccflags-y += -D CFG_CONNADP_BUILD_IN
+-    endif
+-    # Do build-in for Makefile checking
+-    # export CONFIG_WLAN_DRV_BUILD_IN=y
+-
+-    ifeq ($(CONFIG_WLAN_DRV_BUILD_IN),y)
+-        PATH_TO_WMT_DRV      = vendor/mediatek/kernel_modules/connectivity/common
+-        PATH_TO_WLAN_CHR_DRV = vendor/mediatek/kernel_modules/connectivity/wlan/adaptor
+-        PATH_TO_WLAN_DRV     = vendor/mediatek/kernel_modules/connectivity/wlan/core/gen4m
+-
+-        ABS_PATH_TO_WMT_DRV      = $(srctree)/../$(PATH_TO_WMT_DRV)
+-        ABS_PATH_TO_WLAN_CHR_DRV = $(srctree)/../$(PATH_TO_WLAN_CHR_DRV)
+-        ABS_PATH_TO_WLAN_DRV     = $(srctree)/../$(PATH_TO_WLAN_DRV)
+-
+-        # check wlan driver folder
+-        ifeq (,$(wildcard $(ABS_PATH_TO_WMT_DRV)))
+-            $(error $(ABS_PATH_TO_WMT_DRV) is not existed)
+-        endif
+-        ifeq (,$(wildcard $(ABS_PATH_TO_WLAN_CHR_DRV)))
+-            $(error $(ABS_PATH_TO_WLAN_CHR_DRV) is not existed)
+-        endif
+-        ifeq (,$(wildcard $(ABS_PATH_TO_WLAN_DRV)))
+-            $(error $(ABS_PATH_TO_WLAN_DRV) is not existed)
+-        endif
+-
+-        $(warning symbolic link to $(PATH_TO_WMT_DRV))
+-        $(warning symbolic link to $(PATH_TO_WLAN_CHR_DRV))
+-        $(warning symbolic link to $(PATH_TO_WLAN_DRV))
+-
+-        $(shell unlink $(srctree)/$(src)/wmt_drv)
+-        $(shell unlink $(srctree)/$(src)/wmt_chrdev_wifi)
+-        $(shell unlink $(srctree)/$(src)/wlan_drv_gen4m)
+-
+-        $(shell ln -s $(ABS_PATH_TO_WMT_DRV)      $(srctree)/$(src)/wmt_drv)
+-        $(shell ln -s $(ABS_PATH_TO_WLAN_CHR_DRV) $(srctree)/$(src)/wmt_chrdev_wifi)
+-        $(shell ln -s $(ABS_PATH_TO_WLAN_DRV)     $(srctree)/$(src)/wlan_drv_gen4m)
+-
+-        # for gen4m options
+-        export CONFIG_MTK_COMBO_WIFI_HIF=axi
+-        export MTK_COMBO_CHIP=CONNAC
+-        export WLAN_CHIP_ID=6765
+-        export MTK_ANDROID_WMT=y
+-
+-        # Do build-in for xxx.c checking
+-        subdir-ccflags-y += -D MTK_WCN_REMOVE_KERNEL_MODULE
+-        subdir-ccflags-y += -D MTK_WCN_BUILT_IN_DRIVER
+-        obj-y += wmt_drv/
+-        obj-y += wmt_chrdev_wifi/
+-        obj-y += wlan_drv_gen4m/
+-    endif
+-
+-# Otherwise we were called directly from the command line;
+-# invoke the kernel build system.
++
++obj-y += common/
++obj-y += wlan/adaptor/
++obj-y += wlan/core/gen4m/
++obj-y += gps/
++
++# For FM built-in mode
++# for fmradio options
++FM_CHIP_ID := $(patsubst CONSYS_%,%,$(subst ",,$(CONFIG_MTK_COMBO_CHIP)))
++$(info FM_CHIP_ID is [${FM_CHIP_ID}])
++
++ifneq (,$(filter $(CONFIG_MTK_COMBO_CHIP), "CONSYS_6885"))
++export CFG_BUILD_CONNAC2=true
+ else
+-    KERNELDIR ?= /lib/modules/$(shell uname -r)/build
+-    PWD  := $(shell pwd)
+-default:
+-	$(MAKE) -C $(KERNELDIR) M=$(PWD) modules
++export CFG_BUILD_CONNAC2=false
+ endif
++
++FM_SOC_CHIPS  := 6580 6570 0633
++FM_6627_CHIPS := 6572 6582 6592 8127 6752 0321 0335 0337 6735 8163 6755 0326 6757 6763 6739 6625
++FM_6630_CHIPS := 6630 8167
++FM_6631_CHIPS := 6758 6759 6771 6775 6765 6761 3967 6797 6768 6785 8168
++FM_6632_CHIPS := 6632
++FM_6635_CHIPS := 6885 6873 6893
++FM_6631_6635_CHIPS := 6779 6853
++
++ifneq ($(filter $(FM_SOC_CHIPS), $(FM_CHIP_ID)),)
++FM_CHIP := soc
++else ifneq ($(filter $(FM_6627_CHIPS), $(FM_CHIP_ID)),)
++FM_CHIP := mt6627
++else ifneq ($(filter $(FM_6630_CHIPS), $(FM_CHIP_ID)),)
++FM_CHIP := mt6630
++else ifneq ($(filter $(FM_6631_CHIPS), $(FM_CHIP_ID)),)
++FM_CHIP := mt6631
++else ifneq ($(filter $(FM_6632_CHIPS), $(FM_CHIP_ID)),)
++FM_CHIP := mt6632
++else ifneq ($(filter $(FM_6635_CHIPS), $(FM_CHIP_ID)),)
++ifeq ($(strip $(MTK_CONSYS_ADIE)), MT6631)
++FM_CHIP := mt6631
++else
++FM_CHIP := mt6635
++endif
++else
++ifeq ($(strip $(MTK_COMBO_CHIP)), MT6632)
++FM_CHIP := mt6632
++else ifeq ($(strip $(MTK_COMBO_CHIP)), MT6627)
++FM_CHIP := mt6627
++else ifeq ($(strip $(MTK_COMBO_CHIP)), MT6630)
++FM_CHIP := mt6630
++endif
++endif
++
++export CFG_FM_CHIP_ID=$(FM_CHIP_ID)
++export CFG_FM_CHIP=$(FM_CHIP)
++$(info CFG_FM_CHIP_ID is [${CFG_FM_CHIP_ID}])
++$(info CFG_FM_CHIP is [${CFG_FM_CHIP}])
++$(info CFG_BUILD_CONNAC2 is [${CFG_BUILD_CONNAC2}])
++
++obj-y += fmradio/
++obj-y += bt/mt66xx/wmt/
+\ No newline at end of file
+diff --git a/drivers/misc/mediatek/connectivity/common/connectivity_build_in_adapter.c b/drivers/misc/mediatek/connectivity/common/connectivity_build_in_adapter.c
+old mode 100644
+new mode 100755
+diff --git a/drivers/misc/mediatek/connectivity/common/connectivity_build_in_adapter.h b/drivers/misc/mediatek/connectivity/common/connectivity_build_in_adapter.h
+old mode 100644
+new mode 100755
+diff --git a/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.c b/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.c
+old mode 100644
+new mode 100755
+index 8a7fb4049..ca30457b6
+--- a/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.c
++++ b/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.c
+@@ -34,8 +34,15 @@
+ /*******************************************************************************
+  * Connsys adaptation layer logging utility
+  ******************************************************************************/
+-static unsigned int gConnAdpDbgLvl = CONNADP_LOG_INFO;
+-
++static unsigned int __maybe_unused gConnAdpDbgLvl = CONNADP_LOG_INFO;
++
++#ifdef CONFIG_MTK_DISABLE_CONNECTIVITY_LOG
++#define CONNADP_LOUD_FUNC(fmt, arg...)
++#define CONNADP_DBG_FUNC(fmt, arg...)
++#define CONNADP_INFO_FUNC(fmt, arg...)
++#define CONNADP_WARN_FUNC(fmt, arg...)
++#define CONNADP_ERR_FUNC(fmt, arg...)
++#else
+ #define CONNADP_LOUD_FUNC(fmt, arg...) \
+ do { \
+ 	if (gConnAdpDbgLvl >= CONNADP_LOG_LOUD) \
+@@ -61,7 +68,7 @@ do { \
+ 	if (gConnAdpDbgLvl >= CONNADP_LOG_ERR) \
+ 		pr_info("[E]%s(%d):"  fmt, __func__, __LINE__, ##arg); \
+ } while (0)
+-
++#endif
+ /* device node related macro */
+ #define CONN_DBG_DEV_NUM 1
+ #define CONN_DBG_DRVIER_NAME "conn_dbg_drv"
+@@ -82,24 +89,14 @@ static struct wmt_platform_bridge bridge;
+ ssize_t conn_dbg_dev_write(struct file *filp, const char __user *buffer,
+ 				size_t count, loff_t *f_pos)
+ {
+-	if (bridge.debug_write_cb)
+-		return bridge.debug_write_cb(filp, buffer, count, f_pos);
+-
+-	return 0;
+-}
+-
+-ssize_t conn_dbg_dev_read(struct file *filp, char __user *buffer,
+-				size_t count, loff_t *f_pos)
+-{
+-	if (bridge.debug_read_cb)
+-		return bridge.debug_read_cb(filp, buffer, count, f_pos);
++	if (bridge.debug_cb)
++		return bridge.debug_cb(filp, buffer, count, f_pos);
+ 
+ 	return 0;
+ }
+ 
+ const struct file_operations gConnDbgDevFops = {
+ 	.write = conn_dbg_dev_write,
+-	.read = conn_dbg_dev_read,
+ };
+ 
+ static int conn_dbg_dev_init(void)
+@@ -183,9 +180,8 @@ void wmt_export_platform_bridge_register(struct wmt_platform_bridge *cb)
+ 	bridge.conninfra_reg_readable_cb = cb->conninfra_reg_readable_cb;
+ 	bridge.conninfra_reg_is_bus_hang_cb = cb->conninfra_reg_is_bus_hang_cb;
+ 
+-	if (cb->debug_write_cb != NULL && cb->debug_read_cb != NULL) {
+-		bridge.debug_write_cb = cb->debug_write_cb;
+-		bridge.debug_read_cb = cb->debug_read_cb;
++	if (cb->debug_cb != NULL) {
++		bridge.debug_cb = cb->debug_cb;
+ 		conn_dbg_dev_init();
+ 	}
+ 
+@@ -195,7 +191,7 @@ EXPORT_SYMBOL(wmt_export_platform_bridge_register);
+ 
+ void wmt_export_platform_bridge_unregister(void)
+ {
+-	if (bridge.debug_write_cb && bridge.debug_read_cb)
++	if (bridge.debug_cb)
+ 		conn_dbg_dev_deinit();
+ 	memset(&bridge, 0, sizeof(struct wmt_platform_bridge));
+ 	CONNADP_INFO_FUNC("\n");
+diff --git a/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.h b/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.h
+old mode 100644
+new mode 100755
+index ff905ef63..6ddd33f90
+--- a/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.h
++++ b/drivers/misc/mediatek/connectivity/common/wmt_build_in_adapter.h
+@@ -20,15 +20,13 @@ typedef void (*wmt_bridge_connsys_clock_fail_dump_cb)(void);
+ typedef int (*wmt_bridge_conninfra_reg_readable)(void);
+ typedef int (*wmt_bridge_conninfra_reg_is_bus_hang)(void);
+ 
+-typedef ssize_t (*wmt_bridge_debug_write_cb)(struct file *, const char __user *, size_t, loff_t *);
+-typedef ssize_t (*wmt_bridge_debug_read_cb)(struct file *, char __user *, size_t, loff_t *);
++typedef ssize_t (*wmt_bridge_debug_cb)(struct file *, const char __user *, size_t, loff_t *);
+ 
+ struct wmt_platform_bridge {
+ 	wmt_bridge_thermal_query_cb thermal_query_cb;
+ 	wmt_bridge_trigger_assert_cb trigger_assert_cb;
+ 	wmt_bridge_connsys_clock_fail_dump_cb clock_fail_dump_cb;
+-	wmt_bridge_debug_write_cb debug_write_cb;
+-	wmt_bridge_debug_read_cb debug_read_cb;
++	wmt_bridge_debug_cb debug_cb;
+ 
+ 	/* for CONNAC 2 */
+ 	wmt_bridge_conninfra_reg_readable conninfra_reg_readable_cb;
+diff --git a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+index 99443669c..8ad847339 100644
+--- a/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
++++ b/drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c
+@@ -449,7 +449,7 @@ static void dump_drb_queue_data(unsigned int qno)
+ 	i = 0;
+ 	while (i < count) {
+ 		DPMA_DRB_DATA_INFO("%08X(%04d): %016llX %016llX %016llX %016llX %016llX %016llX %016llX %016llX\n",
+-			(u32)data_64ptr, (i * 8),
++			(u32)(uintptr_t)data_64ptr, (i * 8),
+ 			*data_64ptr, *(data_64ptr + 1),
+ 			*(data_64ptr + 2), *(data_64ptr + 3),
+ 			*(data_64ptr + 4), *(data_64ptr + 5),
+@@ -462,7 +462,7 @@ static void dump_drb_queue_data(unsigned int qno)
+ 	if (mod64 > 0) {
+ 		data_8ptr = (u8 *)data_64ptr;
+ 
+-		DPMA_DRB_DATA_INFO("%08X(%04d):", (u32)data_8ptr, count * 8);
++		DPMA_DRB_DATA_INFO("%08X(%04d):", (u32)(uintptr_t)data_8ptr, count * 8);
+ 
+ 		for (i = 0; i < mod64; i++) {
+ 			if ((i % 8) == 0)
+diff --git a/drivers/misc/mediatek/flashlight/flashlights-dummy-gpio.c b/drivers/misc/mediatek/flashlight/flashlights-dummy-gpio.c
+index 48879ff5e..ea943c81f 100644
+--- a/drivers/misc/mediatek/flashlight/flashlights-dummy-gpio.c
++++ b/drivers/misc/mediatek/flashlight/flashlights-dummy-gpio.c
+@@ -22,72 +22,62 @@
+ #include "flashlight-core.h"
+ #include "flashlight-dt.h"
+ 
+-/* define device tree */
+-/* TODO: modify temp device tree name */
+ #ifndef DUMMY_GPIO_DTNAME
+ #define DUMMY_GPIO_DTNAME "mediatek,flashlights_dummy_gpio"
+ #endif
+ 
+-/* TODO: define driver name */
+ #define DUMMY_NAME "flashlights-dummy-gpio"
+ 
+-/* define registers */
+-/* TODO: define register */
+-
+-/* define mutex and work queue */
+ static DEFINE_MUTEX(dummy_mutex);
+ static struct work_struct dummy_work;
+ 
+-/* define pinctrl */
+-/* TODO: define pinctrl */
+-#define DUMMY_PINCTRL_PIN_XXX 0
++/* DOOV M2 uses GPIO178 via pinctrl states sub_en_high / sub_en_low (pin 2) */
++#define DUMMY_PINCTRL_PIN_SUB_EN 2
+ #define DUMMY_PINCTRL_PINSTATE_LOW 0
+ #define DUMMY_PINCTRL_PINSTATE_HIGH 1
+-#define DUMMY_PINCTRL_STATE_XXX_HIGH "xxx_high"
+-#define DUMMY_PINCTRL_STATE_XXX_LOW  "xxx_low"
++#define DUMMY_PINCTRL_STATE_SUB_EN_HIGH "sub_en_high"
++#define DUMMY_PINCTRL_STATE_SUB_EN_LOW  "sub_en_low"
++
+ static struct pinctrl *dummy_pinctrl;
+-static struct pinctrl_state *dummy_xxx_high;
+-static struct pinctrl_state *dummy_xxx_low;
++static struct pinctrl_state *dummy_sub_en_high;
++static struct pinctrl_state *dummy_sub_en_low;
+ 
+-/* define usage count */
+ static int use_count;
+ 
+-/* platform data */
+ struct dummy_platform_data {
+ 	int channel_num;
+ 	struct flashlight_device_id *dev_id;
+ };
+ 
++static int dummy_pinctrl_set(int pin, int state);
+ 
+-/******************************************************************************
+- * Pinctrl configuration
+- *****************************************************************************/
+ static int dummy_pinctrl_init(struct platform_device *pdev)
+ {
+ 	int ret = 0;
+ 
+-	/* get pinctrl */
+ 	dummy_pinctrl = devm_pinctrl_get(&pdev->dev);
+ 	if (IS_ERR(dummy_pinctrl)) {
+ 		pr_info("Failed to get flashlight pinctrl.\n");
+-		ret = PTR_ERR(dummy_pinctrl);
+-		return ret;
++		return PTR_ERR(dummy_pinctrl);
+ 	}
+ 
+-	/* TODO: Flashlight XXX pin initialization */
+-	dummy_xxx_high = pinctrl_lookup_state(
+-			dummy_pinctrl, DUMMY_PINCTRL_STATE_XXX_HIGH);
+-	if (IS_ERR(dummy_xxx_high)) {
+-		pr_info("Failed to init (%s)\n", DUMMY_PINCTRL_STATE_XXX_HIGH);
+-		ret = PTR_ERR(dummy_xxx_high);
++	dummy_sub_en_high = pinctrl_lookup_state(
++			dummy_pinctrl, DUMMY_PINCTRL_STATE_SUB_EN_HIGH);
++	if (IS_ERR(dummy_sub_en_high)) {
++		pr_info("Failed to init (%s)\n", DUMMY_PINCTRL_STATE_SUB_EN_HIGH);
++		ret = PTR_ERR(dummy_sub_en_high);
+ 	}
+-	dummy_xxx_low = pinctrl_lookup_state(
+-			dummy_pinctrl, DUMMY_PINCTRL_STATE_XXX_LOW);
+-	if (IS_ERR(dummy_xxx_low)) {
+-		pr_info("Failed to init (%s)\n", DUMMY_PINCTRL_STATE_XXX_LOW);
+-		ret = PTR_ERR(dummy_xxx_low);
++	dummy_sub_en_low = pinctrl_lookup_state(
++			dummy_pinctrl, DUMMY_PINCTRL_STATE_SUB_EN_LOW);
++	if (IS_ERR(dummy_sub_en_low)) {
++		pr_info("Failed to init (%s)\n", DUMMY_PINCTRL_STATE_SUB_EN_LOW);
++		ret = PTR_ERR(dummy_sub_en_low);
+ 	}
+ 
++	if (!ret)
++		dummy_pinctrl_set(DUMMY_PINCTRL_PIN_SUB_EN,
++				DUMMY_PINCTRL_PINSTATE_LOW);
++
+ 	return ret;
+ }
+ 
+@@ -95,24 +85,23 @@ static int dummy_pinctrl_set(int pin, int state)
+ {
+ 	int ret = 0;
+ 
+-	if (IS_ERR(dummy_pinctrl)) {
++	if (IS_ERR_OR_NULL(dummy_pinctrl)) {
+ 		pr_info("pinctrl is not available\n");
+ 		return -1;
+ 	}
+ 
+ 	switch (pin) {
+-	case DUMMY_PINCTRL_PIN_XXX:
++	case DUMMY_PINCTRL_PIN_SUB_EN:
+ 		if (state == DUMMY_PINCTRL_PINSTATE_LOW &&
+-				!IS_ERR(dummy_xxx_low))
+-			pinctrl_select_state(dummy_pinctrl, dummy_xxx_low);
++				!IS_ERR_OR_NULL(dummy_sub_en_low))
++			pinctrl_select_state(dummy_pinctrl, dummy_sub_en_low);
+ 		else if (state == DUMMY_PINCTRL_PINSTATE_HIGH &&
+-				!IS_ERR(dummy_xxx_high))
+-			pinctrl_select_state(dummy_pinctrl, dummy_xxx_high);
++				!IS_ERR_OR_NULL(dummy_sub_en_high))
++			pinctrl_select_state(dummy_pinctrl, dummy_sub_en_high);
+ 		else
+ 			pr_info("set err, pin(%d) state(%d)\n", pin, state);
+ 		break;
+ 	default:
+-		pr_info("set err, pin(%d) state(%d)\n", pin, state);
+ 		break;
+ 	}
+ 	pr_debug("pin(%d) state(%d)\n", pin, state);
+@@ -120,63 +109,35 @@ static int dummy_pinctrl_set(int pin, int state)
+ 	return ret;
+ }
+ 
+-
+-/******************************************************************************
+- * dummy operations
+- *****************************************************************************/
+-/* flashlight enable function */
+ static int dummy_enable(void)
+ {
+-	int pin = 0, state = 0;
+-
+-	/* TODO: wrap enable function */
+-
+-	return dummy_pinctrl_set(pin, state);
++	return dummy_pinctrl_set(DUMMY_PINCTRL_PIN_SUB_EN,
++			DUMMY_PINCTRL_PINSTATE_HIGH);
+ }
+ 
+-/* flashlight disable function */
+ static int dummy_disable(void)
+ {
+-	int pin = 0, state = 0;
+-
+-	/* TODO: wrap disable function */
+-
+-	return dummy_pinctrl_set(pin, state);
++	return dummy_pinctrl_set(DUMMY_PINCTRL_PIN_SUB_EN,
++			DUMMY_PINCTRL_PINSTATE_LOW);
+ }
+ 
+-/* set flashlight level */
+ static int dummy_set_level(int level)
+ {
+-	int pin = 0, state = 0;
+-
+-	/* TODO: wrap set level function */
+-
+-	return dummy_pinctrl_set(pin, state);
++	return 0;
+ }
+ 
+-/* flashlight init */
+ static int dummy_init(void)
+ {
+-	int pin = 0, state = 0;
+-
+-	/* TODO: wrap init function */
+-
+-	return dummy_pinctrl_set(pin, state);
++	return dummy_pinctrl_set(DUMMY_PINCTRL_PIN_SUB_EN,
++			DUMMY_PINCTRL_PINSTATE_LOW);
+ }
+ 
+-/* flashlight uninit */
+ static int dummy_uninit(void)
+ {
+-	int pin = 0, state = 0;
+-
+-	/* TODO: wrap uninit function */
+-
+-	return dummy_pinctrl_set(pin, state);
++	return dummy_pinctrl_set(DUMMY_PINCTRL_PIN_SUB_EN,
++			DUMMY_PINCTRL_PINSTATE_LOW);
+ }
+ 
+-/******************************************************************************
+- * Timer and work queue
+- *****************************************************************************/
+ static struct hrtimer dummy_timer;
+ static unsigned int dummy_timeout_ms;
+ 
+@@ -192,10 +153,6 @@ static enum hrtimer_restart dummy_timer_func(struct hrtimer *timer)
+ 	return HRTIMER_NORESTART;
+ }
+ 
+-
+-/******************************************************************************
+- * Flashlight operations
+- *****************************************************************************/
+ static int dummy_ioctl(unsigned int cmd, unsigned long arg)
+ {
+ 	struct flashlight_dev_arg *fl_arg;
+@@ -248,13 +205,11 @@ static int dummy_ioctl(unsigned int cmd, unsigned long arg)
+ 
+ static int dummy_open(void)
+ {
+-	/* Move to set driver for saving power */
+ 	return 0;
+ }
+ 
+ static int dummy_release(void)
+ {
+-	/* Move to set driver for saving power */
+ 	return 0;
+ }
+ 
+@@ -262,7 +217,6 @@ static int dummy_set_driver(int set)
+ {
+ 	int ret = 0;
+ 
+-	/* set chip and usage count */
+ 	mutex_lock(&dummy_mutex);
+ 	if (set) {
+ 		if (!use_count)
+@@ -303,16 +257,8 @@ static struct flashlight_operations dummy_ops = {
+ 	dummy_set_driver
+ };
+ 
+-
+-/******************************************************************************
+- * Platform device and driver
+- *****************************************************************************/
+ static int dummy_chip_init(void)
+ {
+-	/* NOTE: Chip initialication move to "set driver" for power saving.
+-	 * dummy_init();
+-	 */
+-
+ 	return 0;
+ }
+ 
+@@ -380,14 +326,12 @@ static int dummy_probe(struct platform_device *pdev)
+ 
+ 	pr_debug("Probe start.\n");
+ 
+-	/* init pinctrl */
+ 	if (dummy_pinctrl_init(pdev)) {
+ 		pr_debug("Failed to init pinctrl.\n");
+ 		err = -EFAULT;
+ 		goto err;
+ 	}
+ 
+-	/* init platform data */
+ 	if (!pdata) {
+ 		pdata = devm_kzalloc(&pdev->dev, sizeof(*pdata), GFP_KERNEL);
+ 		if (!pdata) {
+@@ -400,21 +344,16 @@ static int dummy_probe(struct platform_device *pdev)
+ 			goto err;
+ 	}
+ 
+-	/* init work queue */
+ 	INIT_WORK(&dummy_work, dummy_work_disable);
+ 
+-	/* init timer */
+ 	hrtimer_init(&dummy_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	dummy_timer.function = dummy_timer_func;
+ 	dummy_timeout_ms = 100;
+ 
+-	/* init chip hw */
+ 	dummy_chip_init();
+ 
+-	/* clear usage count */
+ 	use_count = 0;
+ 
+-	/* register flashlight device */
+ 	if (pdata->channel_num) {
+ 		for (i = 0; i < pdata->channel_num; i++)
+ 			if (flashlight_dev_register_by_device_id(
+@@ -446,7 +385,6 @@ static int dummy_remove(struct platform_device *pdev)
+ 
+ 	pdev->dev.platform_data = NULL;
+ 
+-	/* unregister flashlight device */
+ 	if (pdata && pdata->channel_num)
+ 		for (i = 0; i < pdata->channel_num; i++)
+ 			flashlight_dev_unregister_by_device_id(
+@@ -454,7 +392,6 @@ static int dummy_remove(struct platform_device *pdev)
+ 	else
+ 		flashlight_dev_unregister(DUMMY_NAME);
+ 
+-	/* flush work queue */
+ 	flush_work(&dummy_work);
+ 
+ 	pr_debug("Remove done.\n");
+@@ -480,7 +417,7 @@ static struct platform_device dummy_gpio_platform_device[] = {
+ MODULE_DEVICE_TABLE(platform, dummy_gpio_platform_device);
+ #endif
+ 
+-static struct platform_driver dummy_platform_driver = {
++static struct platform_driver dummy_gpio_platform_driver = {
+ 	.probe = dummy_probe,
+ 	.remove = dummy_remove,
+ 	.driver = {
+@@ -492,7 +429,7 @@ static struct platform_driver dummy_platform_driver = {
+ 	},
+ };
+ 
+-static int __init flashlight_dummy_init(void)
++static int __init flashlight_dummy_gpio_init(void)
+ {
+ 	int ret;
+ 
+@@ -506,7 +443,7 @@ static int __init flashlight_dummy_init(void)
+ 	}
+ #endif
+ 
+-	ret = platform_driver_register(&dummy_platform_driver);
++	ret = platform_driver_register(&dummy_gpio_platform_driver);
+ 	if (ret) {
+ 		pr_info("Failed to register platform driver\n");
+ 		return ret;
+@@ -517,19 +454,18 @@ static int __init flashlight_dummy_init(void)
+ 	return 0;
+ }
+ 
+-static void __exit flashlight_dummy_exit(void)
++static void __exit flashlight_dummy_gpio_exit(void)
+ {
+ 	pr_debug("Exit start.\n");
+ 
+-	platform_driver_unregister(&dummy_platform_driver);
++	platform_driver_unregister(&dummy_gpio_platform_driver);
+ 
+ 	pr_debug("Exit done.\n");
+ }
+ 
+-module_init(flashlight_dummy_init);
+-module_exit(flashlight_dummy_exit);
++module_init(flashlight_dummy_gpio_init);
++module_exit(flashlight_dummy_gpio_exit);
+ 
+ MODULE_LICENSE("GPL");
+ MODULE_AUTHOR("Simon Wang <Simon-TCH.Wang@mediatek.com>");
+ MODULE_DESCRIPTION("MTK Flashlight DUMMY GPIO Driver");
+-
+diff --git a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
+index 4adfa2d6f..ce3ed454d 100644
+--- a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
++++ b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
+@@ -6,6 +6,35 @@
+ #include "kd_imgsensor.h"
+ #include "imgsensor_sensor_list.h"
+ 
++#if defined(IMX376_MIPI_RAW) && defined(OV5670_MIPI_RAW) && !defined(S5K3P3SX_MIPI_RAW)
++#include "kd_imgsensor_errcode.h"
++static kal_uint32 s5k3p3sx_stub_open(void) { return ERROR_SENSOR_CONNECT_FAIL; }
++static kal_uint32 s5k3p3sx_stub_get_info(enum MSDK_SCENARIO_ID_ENUM s, MSDK_SENSOR_INFO_STRUCT *i, MSDK_SENSOR_CONFIG_STRUCT *c) { return ERROR_NONE; }
++static kal_uint32 s5k3p3sx_stub_get_res(MSDK_SENSOR_RESOLUTION_INFO_STRUCT *r) { return ERROR_NONE; }
++static kal_uint32 s5k3p3sx_stub_feature_ctrl(MSDK_SENSOR_FEATURE_ENUM id, UINT8 *para, UINT32 *len) {
++	if (id == SENSOR_FEATURE_CHECK_SENSOR_ID && para) {
++		*(UINT32 *)para = 0xFFFFFFFF;
++		return ERROR_SENSOR_CONNECT_FAIL;
++	}
++	return ERROR_NONE;
++}
++static kal_uint32 s5k3p3sx_stub_ctrl(enum MSDK_SCENARIO_ID_ENUM s, MSDK_SENSOR_EXPOSURE_WINDOW_STRUCT *w, MSDK_SENSOR_CONFIG_STRUCT *c) { return ERROR_NONE; }
++static kal_uint32 s5k3p3sx_stub_close(void) { return ERROR_NONE; }
++static struct SENSOR_FUNCTION_STRUCT s5k3p3sx_stub_func = {
++	s5k3p3sx_stub_open,
++	s5k3p3sx_stub_get_info,
++	s5k3p3sx_stub_get_res,
++	s5k3p3sx_stub_feature_ctrl,
++	s5k3p3sx_stub_ctrl,
++	s5k3p3sx_stub_close
++};
++static UINT32 S5K3P3SX_STUB_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc) {
++	if (pfFunc)
++		*pfFunc = &s5k3p3sx_stub_func;
++	return ERROR_NONE;
++}
++#endif
++
+ /* Add Sensor Init function here
+  * Note:
+  * 1. Add by the resolution from ""large to small"", due to large sensor
+@@ -41,6 +70,16 @@ struct IMGSENSOR_INIT_FUNC_LIST kdSensorList[MAX_NUM_OF_SUPPORT_SENSOR] = {
+ 	SENSOR_DRVNAME_IMX398_MIPI_RAW,
+ 	IMX398_MIPI_RAW_SensorInit},
+ #endif
++#if defined(IMX376_MIPI_RAW)
++	{IMX376_SENSOR_ID,
++	SENSOR_DRVNAME_IMX376_MIPI_RAW,
++	IMX376_MIPI_RAW_SensorInit},
++#endif
++#if defined(IMX376_MIPI_RAW) && defined(OV5670_MIPI_RAW) && !defined(S5K3P3SX_MIPI_RAW)
++	{S5K3P3SX_SENSOR_ID,
++	SENSOR_DRVNAME_S5K3P3SX_MIPI_RAW,
++	S5K3P3SX_STUB_SensorInit},
++#endif
+ #if defined(IMX386_MIPI_RAW)
+ 	{IMX386_SENSOR_ID,
+ 	SENSOR_DRVNAME_IMX386_MIPI_RAW,
+diff --git a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h
+index 12ae5377f..b4c052876 100644
+--- a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h
++++ b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h
+@@ -21,6 +21,7 @@ UINT32 IMX499_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ UINT32 IMX486_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ UINT32 IMX398_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ UINT32 IMX268_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
++UINT32 IMX376_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ UINT32 IMX386_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ UINT32 IMX386_MIPI_MONO_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ UINT32 IMX362_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+diff --git a/drivers/misc/mediatek/imgsensor/src/mt6765/camera_hw/imgsensor_cfg_table.c b/drivers/misc/mediatek/imgsensor/src/mt6765/camera_hw/imgsensor_cfg_table.c
+index 89b296fbb..4ae1177f0 100644
+--- a/drivers/misc/mediatek/imgsensor/src/mt6765/camera_hw/imgsensor_cfg_table.c
++++ b/drivers/misc/mediatek/imgsensor/src/mt6765/camera_hw/imgsensor_cfg_table.c
+@@ -30,7 +30,7 @@ struct IMGSENSOR_HW_CFG imgsensor_custom_config[] = {
+ 			{IMGSENSOR_HW_ID_MCLK, IMGSENSOR_HW_PIN_MCLK},
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_AVDD},
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DOVDD},
+-			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_DVDD},
++			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DVDD},
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_PDN},
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_RST},
+ 			{IMGSENSOR_HW_ID_NONE, IMGSENSOR_HW_PIN_NONE},
+@@ -41,9 +41,9 @@ struct IMGSENSOR_HW_CFG imgsensor_custom_config[] = {
+ 		IMGSENSOR_I2C_DEV_1,
+ 		{
+ 			{IMGSENSOR_HW_ID_MCLK, IMGSENSOR_HW_PIN_MCLK},
+-			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_AVDD},
++			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_AVDD},
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DOVDD},
+-			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_DVDD},
++			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DVDD},
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_PDN},
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_RST},
+ 			{IMGSENSOR_HW_ID_NONE, IMGSENSOR_HW_PIN_NONE},
+@@ -637,6 +637,21 @@ struct IMGSENSOR_HW_POWER_SEQ sensor_power_sequence[] = {
+ 		},
+ 	},
+ #endif
++#if defined(IMX376_MIPI_RAW)
++	{
++		SENSOR_DRVNAME_IMX376_MIPI_RAW,
++		{
++			{SensorMCLK, Vol_High, 0},
++			{AVDD, Vol_2800, 2},
++			{DOVDD, Vol_1800, 2},
++			{DVDD, Vol_1200, 5},
++			{PDN, Vol_Low, 1},
++			{PDN, Vol_High, 1},
++			{RST, Vol_Low, 1},
++			{RST, Vol_High, 5}
++		},
++	},
++#endif
+ #if defined(OV5670_MIPI_RAW)
+ 	{
+ 		SENSOR_DRVNAME_OV5670_MIPI_RAW,
+diff --git a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c
+index 73bcee8b8..7fc2adad9 100644
+--- a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c
++++ b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c
+@@ -21,6 +21,9 @@ enum LCM_DSI_MODE_CON lcm_dsi_mode;
+ #define LCD_HW_ID_STATUS_ERROR  0x03
+ 
+ struct LCM_DRIVER *lcm_driver_list[] = {
++#if defined(AXS15260_QHD_DSI_VDO_IPS_INCELL)
++	&axs15260_qhd_dsi_vdo_ips_incell_lcm_drv,
++#endif
+ #if defined(NT36672AH_HDP_DSI_VDO_TCL_CSOT)
+ 	&nt36672ah_hdp_dsi_vdo_tcl_csot_lcm_drv,
+ #endif
+diff --git a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h
+index 499d59227..c44f90238 100644
+--- a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h
++++ b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h
+@@ -328,6 +328,7 @@ extern struct LCM_DRIVER r66451_fhdp_dsi_cmd_tianma_lcm_drv;
+ extern struct LCM_DRIVER td4320_fhdp_dsi_vdo_auo_rt5081_lcm_drv;
+ /*6768 otm */
+ extern struct LCM_DRIVER otm1911a_fhdp_dsi_vdo_truly_rt5081_lcm_drv;
++extern struct LCM_DRIVER axs15260_qhd_dsi_vdo_ips_incell_lcm_drv;
+ extern struct LCM_DRIVER otm1911a_fhdp_dsi_vdo_truly_rt5081_hdp_lcm_drv;
+ 
+ #ifdef BUILD_LK
+diff --git a/drivers/misc/mediatek/lens/mtk/main/common/dw9714af/DW9714AF.c b/drivers/misc/mediatek/lens/mtk/main/common/dw9714af/DW9714AF.c
+index 9afa0ae58..27debdeed 100644
+--- a/drivers/misc/mediatek/lens/mtk/main/common/dw9714af/DW9714AF.c
++++ b/drivers/misc/mediatek/lens/mtk/main/common/dw9714af/DW9714AF.c
+@@ -1,14 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+  * Copyright (c) 2019 MediaTek Inc.
+- */
+-
+-
+-
+-/*
+- * DW9714AF voice coil motor driver
+- *
+- *
++ * Dual-protocol DW9714AF VCM driver matching DOOV M2 stock hardware.
+  */
+ 
+ #include <linux/delay.h>
+@@ -36,20 +29,88 @@ static spinlock_t *g_pAF_SpinLock;
+ static unsigned long g_u4AF_INF;
+ static unsigned long g_u4AF_MACRO = 1023;
+ static unsigned long g_u4CurrPosition;
++static int g_s4VcmMode = 1; /* 1=unprobed, -1=0xC0 2-byte, 0=reg 0x03/0x04 */
+ 
++static void detectVcmMode(void)
++{
++	char reg0 = 0x00;
++	unsigned char val = 0;
++	int ret;
++
++	if (!g_pstAF_I2Cclient)
++		return;
++
++	g_pstAF_I2Cclient->addr = AF_I2C_SLAVE_ADDR >> 1;
++	ret = i2c_master_send(g_pstAF_I2Cclient, &reg0, 1);
++	if (ret >= 0)
++		ret = i2c_master_recv(g_pstAF_I2Cclient, &val, 1);
++
++	g_s4VcmMode = (val < 0xf0) ? -1 : 0;
++	pr_info("DW9714AF: probe reg0=0x%02x ret=%d mode=%s\n",
++		val, ret, g_s4VcmMode ? "0xC0" : "reg03_04");
++}
++
++static int s4AF_ReadReg(unsigned short *a_pu2Result)
++{
++	int i4RetValue = 0;
++	char pBuff[2] = {0, 0};
++
++	if (g_s4VcmMode == 1)
++		detectVcmMode();
++
++	g_pstAF_I2Cclient->addr = AF_I2C_SLAVE_ADDR >> 1;
++
++	if (g_s4VcmMode != 0) {
++		i4RetValue = i2c_master_recv(g_pstAF_I2Cclient, pBuff, 2);
++		if (i4RetValue < 0) {
++			LOG_INF("I2C read failed!!\n");
++			return -1;
++		}
++		*a_pu2Result = (((u16)(pBuff[0] & 0x03)) << 8) | ((u16)pBuff[1]);
++	} else {
++		char reg3 = 0x03, reg4 = 0x04;
++		char hi = 0, lo = 0;
++
++		i4RetValue = i2c_master_send(g_pstAF_I2Cclient, &reg3, 1);
++		if (i4RetValue < 0)
++			return -1;
++		i4RetValue = i2c_master_recv(g_pstAF_I2Cclient, &hi, 1);
++		if (i4RetValue < 0)
++			return -1;
++		i4RetValue = i2c_master_send(g_pstAF_I2Cclient, &reg4, 1);
++		if (i4RetValue < 0)
++			return -1;
++		i4RetValue = i2c_master_recv(g_pstAF_I2Cclient, &lo, 1);
++		if (i4RetValue < 0)
++			return -1;
++		*a_pu2Result = (((u16)(hi & 0x03)) << 8) | ((u16)(unsigned char)lo);
++	}
++	return 0;
++}
+ 
+ static int s4AF_WriteReg(u16 a_u2Data)
+ {
+ 	int i4RetValue = 0;
+ 
+-	char puSendCmd[2] = {(char)(a_u2Data >> 4),
+-			     (char)((a_u2Data & 0xF) << 4)};
++	if (g_s4VcmMode == 1)
++		detectVcmMode();
+ 
+-	g_pstAF_I2Cclient->addr = AF_I2C_SLAVE_ADDR;
++	g_pstAF_I2Cclient->addr = AF_I2C_SLAVE_ADDR >> 1;
+ 
+-	g_pstAF_I2Cclient->addr = g_pstAF_I2Cclient->addr >> 1;
++	if (g_s4VcmMode != 0) {
++		char puSendCmd[2] = {
++			(char)(0xc0 | ((a_u2Data >> 8) & 0x03)),
++			(char)(a_u2Data & 0xff)
++		};
++		i4RetValue = i2c_master_send(g_pstAF_I2Cclient, puSendCmd, 2);
++	} else {
++		char cmd1[2] = { 0x03, (char)((a_u2Data >> 8) & 0x03) };
++		char cmd2[2] = { 0x04, (char)(a_u2Data & 0xff) };
+ 
+-	i4RetValue = i2c_master_send(g_pstAF_I2Cclient, puSendCmd, 2);
++		i4RetValue = i2c_master_send(g_pstAF_I2Cclient, cmd1, 2);
++		if (i4RetValue >= 0)
++			i4RetValue = i2c_master_send(g_pstAF_I2Cclient, cmd2, 2);
++	}
+ 
+ 	if (i4RetValue < 0) {
+ 		LOG_INF("I2C send failed!!\n");
+@@ -67,7 +128,6 @@ static inline int getAFInfo(__user struct stAF_MotorInfo *pstMotorInfo)
+ 	stMotorInfo.u4InfPosition = g_u4AF_INF;
+ 	stMotorInfo.u4CurrentPosition = g_u4CurrPosition;
+ 	stMotorInfo.bIsSupportSR = 1;
+-
+ 	stMotorInfo.bIsMotorMoving = 1;
+ 
+ 	if (*g_pAF_Opened >= 1)
+@@ -79,16 +139,27 @@ static inline int getAFInfo(__user struct stAF_MotorInfo *pstMotorInfo)
+ 			 sizeof(struct stAF_MotorInfo)))
+ 		LOG_INF("copy to user failed when getting motor information\n");
+ 
++	detectVcmMode();
++
+ 	return 0;
+ }
+ 
+-/* initAF include driver initialization and standby mode */
+ static int initAF(void)
+ {
++	unsigned short initPos = 0;
++
+ 	LOG_INF("+\n");
+ 
+ 	if (*g_pAF_Opened == 1) {
+-
++		if (s4AF_ReadReg(&initPos) == 0) {
++			spin_lock(g_pAF_SpinLock);
++			g_u4CurrPosition = (unsigned long)initPos;
++			spin_unlock(g_pAF_SpinLock);
++		} else {
++			spin_lock(g_pAF_SpinLock);
++			g_u4CurrPosition = 0;
++			spin_unlock(g_pAF_SpinLock);
++		}
+ 		spin_lock(g_pAF_SpinLock);
+ 		*g_pAF_Opened = 2;
+ 		spin_unlock(g_pAF_SpinLock);
+@@ -99,13 +170,23 @@ static int initAF(void)
+ 	return 0;
+ }
+ 
+-/* moveAF only use to control moving the motor */
+ static inline int moveAF(unsigned long a_u4Position)
+ {
+ 	int ret = 0;
+ 
++	if ((a_u4Position > g_u4AF_MACRO) || (a_u4Position < g_u4AF_INF))
++		return -EINVAL;
++
++	if (*g_pAF_Opened == 1)
++		initAF();
++
++	if (g_u4CurrPosition == a_u4Position)
++		return 0;
++
+ 	if (s4AF_WriteReg((unsigned short)a_u4Position) == 0) {
++		spin_lock(g_pAF_SpinLock);
+ 		g_u4CurrPosition = a_u4Position;
++		spin_unlock(g_pAF_SpinLock);
+ 		ret = 0;
+ 	} else {
+ 		LOG_INF("set I2C failed when moving the motor\n");
+@@ -131,7 +212,6 @@ static inline int setAFMacro(unsigned long a_u4Position)
+ 	return 0;
+ }
+ 
+-/* ////////////////////////////////////////////////////////////// */
+ long DW9714AF_Ioctl(struct file *a_pstFile, unsigned int a_u4Command,
+ 		    unsigned long a_u4Param)
+ {
+@@ -164,25 +244,21 @@ long DW9714AF_Ioctl(struct file *a_pstFile, unsigned int a_u4Command,
+ 	return i4RetValue;
+ }
+ 
+-/* Main jobs: */
+-/* 1.Deallocate anything that "open" allocated in private_data. */
+-/* 2.Shut down the device on last close. */
+-/* 3.Only called once on last time. */
+-/* Q1 : Try release multiple times. */
+ int DW9714AF_Release(struct inode *a_pstInode, struct file *a_pstFile)
+ {
+ 	LOG_INF("Start\n");
+ 
+ 	if (*g_pAF_Opened == 2) {
+-		LOG_INF("Wait\n");
+-		s4AF_WriteReg(0x80); /* Power down mode */
++		s4AF_WriteReg(200);
++		msleep(20);
++		s4AF_WriteReg(100);
++		msleep(20);
+ 	}
+ 
+ 	if (*g_pAF_Opened) {
+-		LOG_INF("Free\n");
+-
+ 		spin_lock(g_pAF_SpinLock);
+ 		*g_pAF_Opened = 0;
++		g_s4VcmMode = 1;
+ 		spin_unlock(g_pAF_SpinLock);
+ 	}
+ 
+@@ -197,8 +273,7 @@ int DW9714AF_SetI2Cclient(struct i2c_client *pstAF_I2Cclient,
+ 	g_pstAF_I2Cclient = pstAF_I2Cclient;
+ 	g_pAF_SpinLock = pAF_SpinLock;
+ 	g_pAF_Opened = pAF_Opened;
+-
+-	initAF();
++	g_s4VcmMode = 1;
+ 
+ 	return 1;
+ }
+diff --git a/drivers/misc/mediatek/perf_common/perf_tracker.c b/drivers/misc/mediatek/perf_common/perf_tracker.c
+index 1a49be19d..209220c6e 100644
+--- a/drivers/misc/mediatek/perf_common/perf_tracker.c
++++ b/drivers/misc/mediatek/perf_common/perf_tracker.c
+@@ -53,12 +53,12 @@ u32 __attribute__((weak)) qos_sram_read(u32 offset)
+ 	return 0;
+ }
+ 
+-int __attribute__((weak)) get_cur_vcore_uv()
++int __attribute__((weak)) get_cur_vcore_uv(void)
+ {
+ 	return 0;
+ }
+ 
+-int __attribute__((weak)) get_cur_ddr_khz()
++int __attribute__((weak)) get_cur_ddr_khz(void)
+ {
+ 	return 0;
+ }
+diff --git a/drivers/misc/mediatek/typec/tcpc/Kconfig b/drivers/misc/mediatek/typec/tcpc/Kconfig
+index eca74daec..7d43f94f5 100644
+--- a/drivers/misc/mediatek/typec/tcpc/Kconfig
++++ b/drivers/misc/mediatek/typec/tcpc/Kconfig
+@@ -22,6 +22,16 @@ config TCPC_RT1711H
+ 	  TypeC port Controller
+ 	  Driver
+ 
++config TCPC_SGM7220
++	bool "SGMICRO SGM7220 TypeC port Controller Driver"
++	depends on TCPC_CLASS
++	default n
++	help
++	  Say Y to enable
++	  SGMICRO SGM7220
++	  TypeC port Controller
++	  Driver
++
+ config TCPC_RT5081
+ 	bool "Richtek RT5081 TypeC port Controller Driver"
+ 	depends on TCPC_CLASS
+diff --git a/drivers/misc/mediatek/typec/tcpc/Makefile b/drivers/misc/mediatek/typec/tcpc/Makefile
+index 718948fe8..a3e8a3eba 100644
+--- a/drivers/misc/mediatek/typec/tcpc/Makefile
++++ b/drivers/misc/mediatek/typec/tcpc/Makefile
+@@ -3,6 +3,7 @@ subdir-ccflags-y += -I$(srctree)/drivers/power/supply
+ obj-$(CONFIG_TCPC_MT6360)		+= tcpc_mt6360.o
+ obj-$(CONFIG_TCPC_MT6370)		+= tcpc_mt6370.o
+ obj-$(CONFIG_TCPC_RT1711H)		+= tcpc_rt1711h.o
++obj-$(CONFIG_TCPC_SGM7220)		+= tcpc_sgm7220.o
+ obj-$(CONFIG_TCPC_CLASS)		+= tcpci_core.o tcpci_typec.o tcpci_timer.o \
+ 		tcpm.o tcpci.o pd_dbg_info.o tcpci_alert.o rt_pd_manager.o
+ 
+diff --git a/drivers/misc/mediatek/video/mt6765/dispsys/display_recorder.c b/drivers/misc/mediatek/video/mt6765/dispsys/display_recorder.c
+index 30390648a..5b414cd3a 100644
+--- a/drivers/misc/mediatek/video/mt6765/dispsys/display_recorder.c
++++ b/drivers/misc/mediatek/video/mt6765/dispsys/display_recorder.c
+@@ -1116,7 +1116,7 @@ void dprec_logger_dump_reset(void)
+ 		sizeof(dprec_string_buffer_analysize));
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return dprec_string_buffer_analysize;
+ }
+@@ -1551,7 +1551,7 @@ void dprec_logger_dump_reset(void)
+ {
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return NULL;
+ }
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/Makefile b/drivers/misc/mediatek/video/mt6765/videox/Makefile
+index e31023aa4..f4abcc648 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/Makefile
++++ b/drivers/misc/mediatek/video/mt6765/videox/Makefile
+@@ -116,3 +116,6 @@ ifeq ($(MTK_MIRAVISION_SUPPORT), yes)
+ endif
+ 
+ ccflags-$(CONFIG_MTK_LCM_DEVICE_TREE_SUPPORT) += -DMTK_LCM_DEVICE_TREE_SUPPORT
++
++ccflags-y += -I$(srctree)/drivers/misc/mediatek/leds/ \
++             -I$(srctree)/drivers/misc/mediatek/leds/$(MTK_PLATFORM)/
+diff --git a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+index 6562dab3c..4c02edb4c 100644
+--- a/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
++++ b/drivers/misc/mediatek/video/mt6765/videox/mtkfb.c
+@@ -37,6 +37,7 @@
+ #include "mt-plat/aee.h"
+ #endif
+ #include "mt-plat/mtk_boot.h"
++#include "mtk_leds_drv.h"
+ #include "debug.h"
+ #include "ddp_hal.h"
+ #include "disp_drv_log.h"
+@@ -253,6 +254,33 @@ static int mtkfb1_blank(int blank_mode, struct fb_info *info)
+ }
+ #endif
+ 
++static bool mtkfb_is_kpoc_mode(void)
++{
++	static int cached = -1;
++
++	if (cached < 0) {
++		struct device_node *chosen;
++		const struct {
++			u32 size;
++			u32 tag;
++			u32 bootmode;
++			u32 boottype;
++		} *tag = NULL;
++
++		cached = 0;
++		chosen = of_find_node_by_path("/chosen");
++		if (!chosen)
++			chosen = of_find_node_by_path("/chosen@0");
++		if (chosen) {
++			tag = of_get_property(chosen, "atag,boot", NULL);
++			if (tag && (tag->bootmode == 8 || tag->bootmode == 9))
++				cached = 1;
++			of_node_put(chosen);
++		}
++	}
++	return cached == 1;
++}
++
+ static int mtkfb_blank(int blank_mode, struct fb_info *info)
+ {
+ 	enum mtkfb_power_mode prev_pm = primary_display_get_power_mode();
+@@ -269,6 +297,8 @@ static int mtkfb_blank(int blank_mode, struct fb_info *info)
+ 
+ 		primary_display_set_power_mode(FB_RESUME);
+ 		mtkfb_late_resume();
++		if (mtkfb_is_kpoc_mode())
++			mt65xx_leds_brightness_set(MT65XX_LED_TYPE_LCD, 128);
+ 
+ 		debug_print_power_mode_check(prev_pm, FB_RESUME);
+ 		break;
+@@ -283,6 +313,8 @@ static int mtkfb_blank(int blank_mode, struct fb_info *info)
+ 			break;
+ 		}
+ 
++		if (mtkfb_is_kpoc_mode())
++			mt65xx_leds_brightness_set(MT65XX_LED_TYPE_LCD, 0);
+ 		primary_display_set_power_mode(FB_SUSPEND);
+ 		mtkfb_early_suspend();
+ 
+diff --git a/drivers/misc/mediatek/video/mt6768/dispsys/display_recorder.c b/drivers/misc/mediatek/video/mt6768/dispsys/display_recorder.c
+index 4cfb88607..21b05f969 100644
+--- a/drivers/misc/mediatek/video/mt6768/dispsys/display_recorder.c
++++ b/drivers/misc/mediatek/video/mt6768/dispsys/display_recorder.c
+@@ -1116,7 +1116,7 @@ void dprec_logger_dump_reset(void)
+ 		sizeof(dprec_string_buffer_analysize));
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return dprec_string_buffer_analysize;
+ }
+@@ -1551,7 +1551,7 @@ void dprec_logger_dump_reset(void)
+ {
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return NULL;
+ }
+diff --git a/drivers/misc/mediatek/video/mt6779/dispsys/display_recorder.c b/drivers/misc/mediatek/video/mt6779/dispsys/display_recorder.c
+index 843d4ec1b..741a2394f 100644
+--- a/drivers/misc/mediatek/video/mt6779/dispsys/display_recorder.c
++++ b/drivers/misc/mediatek/video/mt6779/dispsys/display_recorder.c
+@@ -1102,7 +1102,7 @@ void dprec_logger_dump_reset(void)
+ 	       sizeof(dprec_string_buffer_analysize));
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return dprec_string_buffer_analysize;
+ }
+@@ -1520,7 +1520,7 @@ void dprec_logger_dump_reset(void)
+ {
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return NULL;
+ }
+diff --git a/drivers/misc/mediatek/video/mt6833/dispsys/display_recorder.c b/drivers/misc/mediatek/video/mt6833/dispsys/display_recorder.c
+index 4cfb88607..21b05f969 100644
+--- a/drivers/misc/mediatek/video/mt6833/dispsys/display_recorder.c
++++ b/drivers/misc/mediatek/video/mt6833/dispsys/display_recorder.c
+@@ -1116,7 +1116,7 @@ void dprec_logger_dump_reset(void)
+ 		sizeof(dprec_string_buffer_analysize));
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return dprec_string_buffer_analysize;
+ }
+@@ -1551,7 +1551,7 @@ void dprec_logger_dump_reset(void)
+ {
+ }
+ 
+-char *dprec_logger_get_dump_addr()
++char *dprec_logger_get_dump_addr(void)
+ {
+ 	return NULL;
+ }
+diff --git a/drivers/misc/mediatek/videocodec/mt6765/videocodec_kernel_driver.c b/drivers/misc/mediatek/videocodec/mt6765/videocodec_kernel_driver.c
+index b34e0a7d4..9b971d72c 100644
+--- a/drivers/misc/mediatek/videocodec/mt6765/videocodec_kernel_driver.c
++++ b/drivers/misc/mediatek/videocodec/mt6765/videocodec_kernel_driver.c
+@@ -2747,7 +2747,9 @@ static long vcodec_unlocked_compat_ioctl(struct file *file, unsigned int cmd,
+ 
+ 		if (err)
+ 			return err;
++		return ret;
+ 	}
++	break;
+ 
+ 	default:
+ 		return vcodec_unlocked_ioctl(file, cmd, arg);
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index ceb268461..24470c620 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -807,6 +807,15 @@ config CHARGER_BQ25601
+ 	  It depends on
+ 	  the config MTK_CHARGER.
+ 
++config CHARGER_PSC5415E
++	bool "CHARGER_PSC5415E"
++	depends on MTK_CHARGER
++	help
++	  Say Yes to enable
++	  Prisemi PSC5415E switching charger driver.
++	  It depends on
++	  the config MTK_CHARGER.
++
+ if MACH_MT6768
+ source "drivers/power/supply/mediatek/battery/Kconfig"
+ source "drivers/power/supply/mediatek/charger/Kconfig"
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index f043caa61..4f4443467 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -21,6 +21,7 @@ subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/power_throttling
+ 
+ obj-$(CONFIG_CHARGER_CROS_USBPD)	+= cros_usbpd-charger.o
+ obj-$(CONFIG_CHARGER_BQ25601) += bq25601.o
++obj-$(CONFIG_CHARGER_PSC5415E) += psc5415e.o
+ obj-$(CONFIG_CHARGER_RT9458) += rt9458.o
+ obj-$(CONFIG_CHARGER_RT9465) += rt9465.o
+ obj-$(CONFIG_CHARGER_RT9466) += rt9466.o
+diff --git a/drivers/power/supply/mt6357-charger-type.c b/drivers/power/supply/mt6357-charger-type.c
+index 36135a08e..806278495 100644
+--- a/drivers/power/supply/mt6357-charger-type.c
++++ b/drivers/power/supply/mt6357-charger-type.c
+@@ -152,8 +152,11 @@ static void hw_bc11_init(struct mtk_charger_type *info)
+ 	msleep(200);
+ 	if (info->first_connect == true) {
+ #if IS_ENABLED(CONFIG_USB_MTK_HDRC)
+-		/* add make sure USB Ready */
+-		if (is_usb_rdy() == false) {
++		/* In KPOC (8/9), userspace never binds the USB gadget. */
++		if (info->bootmode == 8 || info->bootmode == 9) {
++			pr_info("CDP, skip wait in KPOC bootmode=%u\n",
++				info->bootmode);
++		} else if (is_usb_rdy() == false) {
+ 			pr_info("CDP, block\n");
+ 			while (is_usb_rdy() == false && timeout > 0) {
+ 				msleep(100);
+@@ -761,7 +764,11 @@ static int check_boot_mode(struct mtk_charger_type *info, struct device *dev)
+ 
+ 	boot_node = of_parse_phandle(dev->of_node, "bootmode", 0);
+ 	if (!boot_node)
+-		pr_notice("%s: failed to get boot mode phandle\n", __func__);
++		boot_node = of_find_node_by_path("/chosen");
++	if (!boot_node)
++		boot_node = of_find_node_by_path("/chosen@0");
++	if (!boot_node)
++		pr_notice("%s: failed to get boot mode node\n", __func__);
+ 	else {
+ 		tag = (struct tag_bootmode *)of_get_property(boot_node,
+ 							"atag,boot", NULL);
+diff --git a/drivers/power/supply/mtk_charger_intf.c b/drivers/power/supply/mtk_charger_intf.c
+index 266916f96..2f9c8c6b5 100644
+--- a/drivers/power/supply/mtk_charger_intf.c
++++ b/drivers/power/supply/mtk_charger_intf.c
+@@ -286,7 +286,9 @@ bool is_charger_exist(struct mtk_charger *info)
+ 
+ int get_charger_type(struct mtk_charger *info)
+ {
+-	union power_supply_propval prop, prop2, prop3;
++	union power_supply_propval prop = {0};
++	union power_supply_propval prop2 = {0};
++	union power_supply_propval prop3 = {0};
+ 	static struct power_supply *chg_psy;
+ 	int ret;
+ 
+@@ -300,6 +302,7 @@ int get_charger_type(struct mtk_charger *info)
+ 
+ 	if (chg_psy == NULL || IS_ERR(chg_psy)) {
+ 		pr_notice("%s Couldn't get chg_psy\n", __func__);
++		return POWER_SUPPLY_TYPE_UNKNOWN;
+ 	} else {
+ 		ret = power_supply_get_property(chg_psy,
+ 			POWER_SUPPLY_PROP_ONLINE, &prop);
+diff --git a/drivers/tee/teei/400/common/include/tee.h b/drivers/tee/teei/400/common/include/tee.h
+index 7e9801520..291f839a9 100644
+--- a/drivers/tee/teei/400/common/include/tee.h
++++ b/drivers/tee/teei/400/common/include/tee.h
+@@ -444,6 +444,12 @@ struct tee_ioctl_capi_proxy_arg {
+ #define TEE_IOC_CAPI_PROXY  _IOWR(TEE_IOC_MAGIC, TEE_IOC_BASE + 11, \
+ 				     struct tee_ioctl_capi_proxy_arg)
+ 
++#define TEE_IOC_SHM_RELEASE _IOR(TEE_IOC_MAGIC, TEE_IOC_BASE + 12, \
++				     struct tee_ioctl_shm_alloc_data)
++
++#define TEE_IOC_SHM_GET_ID  _IOR(TEE_IOC_MAGIC, TEE_IOC_BASE + 13, \
++				     struct tee_ioctl_shm_alloc_data)
++
+ /*
+  * Five syscalls are used when communicating with the TEE driver.
+  * open(): opens the device associated with the driver
+diff --git a/drivers/tee/teei/400/common/include/tee_drv.h b/drivers/tee/teei/400/common/include/tee_drv.h
+index 18c225d09..202e06f70 100644
+--- a/drivers/tee/teei/400/common/include/tee_drv.h
++++ b/drivers/tee/teei/400/common/include/tee_drv.h
+@@ -209,6 +209,7 @@ void isee_shm_kfree(struct tee_shm *shm);
+  * @returns a pointer to 'struct tee_shm'
+  */
+ struct tee_shm *isee_shm_alloc(struct tee_context *ctx, size_t size, u32 flags);
++struct tee_shm *isee_shm_alloc_noid(struct tee_context *ctx, size_t size, u32 flags);
+ 
+ /**
+  * isee_shm_free() - Free shared memory
+diff --git a/drivers/tee/teei/400/tee/tee_core.c b/drivers/tee/teei/400/tee/tee_core.c
+index 8b18de4ef..4012eac47 100644
+--- a/drivers/tee/teei/400/tee/tee_core.c
++++ b/drivers/tee/teei/400/tee/tee_core.c
+@@ -11,6 +11,7 @@
+ #include <linux/device.h>
+ #include <linux/fs.h>
+ #include <linux/idr.h>
++#include <linux/mm.h>
+ #include <linux/module.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+@@ -689,6 +690,63 @@ static int tee_ioctl_set_hostname(struct tee_context *ctx,
+ 	return 0;
+ }
+ 
++static int tee_ioctl_shm_release(struct tee_context *ctx, unsigned long arg)
++{
++	struct tee_shm *shm;
++
++	shm = isee_shm_get_from_id(ctx, (int)arg);
++	if (IS_ERR(shm)) {
++		IMSG_ERROR("tee_ioctl_shm_release failed for id %d\n", (int)arg);
++		return PTR_ERR(shm);
++	}
++
++	isee_shm_free(shm);
++	return 0;
++}
++
++static int tee_ioctl_shm_get_id(struct tee_context *ctx, unsigned long arg)
++{
++	struct tee_device *teedev = ctx->teedev;
++	struct tee_shm *shm;
++
++	mutex_lock(&teedev->mutex);
++	list_for_each_entry(shm, &ctx->list_shm, link) {
++		if (shm->uaddr == arg) {
++			int id = shm->id;
++			mutex_unlock(&teedev->mutex);
++			return id;
++		}
++	}
++	mutex_unlock(&teedev->mutex);
++	IMSG_ERROR("tee_ioctl_shm_get_id: not found for 0x%lx\n", arg);
++	return -EINVAL;
++}
++
++static int tee_mmap(struct file *filp, struct vm_area_struct *vma)
++{
++	struct tee_context *ctx = filp->private_data;
++	size_t size = vma->vm_end - vma->vm_start;
++	struct tee_shm *shm;
++	int ret;
++
++	shm = isee_shm_alloc_noid(ctx, size, TEE_SHM_MAPPED | TEE_SHM_DMA_KERN_BUF);
++	if (IS_ERR(shm)) {
++		IMSG_ERROR("tee_mmap: alloc shm failed (%ld)\n", PTR_ERR(shm));
++		return PTR_ERR(shm);
++	}
++
++	ret = remap_pfn_range(vma, vma->vm_start, shm->paddr >> PAGE_SHIFT,
++			      size, vma->vm_page_prot);
++	if (ret) {
++		IMSG_ERROR("tee_mmap: remap_pfn_range failed (%d)\n", ret);
++		isee_shm_free(shm);
++		return ret;
++	}
++
++	shm->uaddr = vma->vm_start;
++	return 0;
++}
++
+ long tee_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ {
+ 	struct tee_context *ctx = filp->private_data;
+@@ -719,6 +777,10 @@ long tee_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 		return tee_ioctl_supp_send(ctx, uarg);
+ 	case TEE_IOC_SET_HOSTNAME:
+ 		return tee_ioctl_set_hostname(ctx, uarg);
++	case TEE_IOC_SHM_RELEASE:
++		return tee_ioctl_shm_release(ctx, arg);
++	case TEE_IOC_SHM_GET_ID:
++		return tee_ioctl_shm_get_id(ctx, arg);
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -728,6 +790,7 @@ static const struct file_operations tee_fops = {
+ 	.owner = THIS_MODULE,
+ 	.open = tee_open,
+ 	.release = tee_release,
++	.mmap = tee_mmap,
+ 	.unlocked_ioctl = tee_ioctl,
+ #ifdef CONFIG_COMPAT
+ 	.compat_ioctl = tee_ioctl,
+diff --git a/drivers/tee/teei/400/tee/tee_private.h b/drivers/tee/teei/400/tee/tee_private.h
+index db288a743..6646afb1b 100644
+--- a/drivers/tee/teei/400/tee/tee_private.h
++++ b/drivers/tee/teei/400/tee/tee_private.h
+@@ -36,6 +36,7 @@ struct tee_shm {
+ 	struct list_head link;
+ 	phys_addr_t paddr;
+ 	void *kaddr;
++	unsigned long uaddr;
+ 	size_t size;
+ 	struct dma_buf *dmabuf;
+ 	u32 flags;
+diff --git a/drivers/tee/teei/400/tee/tee_shm.c b/drivers/tee/teei/400/tee/tee_shm.c
+index 69d40eb73..0f2c9d8b8 100644
+--- a/drivers/tee/teei/400/tee/tee_shm.c
++++ b/drivers/tee/teei/400/tee/tee_shm.c
+@@ -28,7 +28,8 @@ static void tee_shm_release(struct tee_shm *shm)
+ 	struct tee_device *teedev = shm->teedev;
+ 
+ 	mutex_lock(&teedev->mutex);
+-	idr_remove(&teedev->idr, shm->id);
++	if (shm->id >= 0)
++		idr_remove(&teedev->idr, shm->id);
+ 	if (shm->ctx)
+ 		list_del(&shm->link);
+ 	mutex_unlock(&teedev->mutex);
+@@ -180,6 +181,13 @@ void isee_shm_kfree(struct tee_shm *shm)
+ }
+ EXPORT_SYMBOL_GPL(isee_shm_kfree);
+ 
++struct tee_shm *isee_shm_alloc_noid(struct tee_context *ctx, size_t size,
++				    u32 flags)
++{
++	return isee_shm_kalloc(ctx, size, flags);
++}
++EXPORT_SYMBOL_GPL(isee_shm_alloc_noid);
++
+ /**
+  * isee_shm_alloc() - Allocate shared memory
+  * @ctx:	Context that allocates the shared memory
+diff --git a/drivers/watchdog/mtk_wdt.c b/drivers/watchdog/mtk_wdt.c
+index 7ce25a4fb..5b079a1dd 100644
+--- a/drivers/watchdog/mtk_wdt.c
++++ b/drivers/watchdog/mtk_wdt.c
+@@ -73,6 +73,7 @@ struct mtk_wdt_dev {
+ 	void __iomem *wdt_base;
+ 	spinlock_t lock; /* protects WDT_SWSYSRST reg */
+ 	struct reset_controller_dev rcdev;
++	bool suspended_running;
+ };
+ 
+ struct mtk_wdt_data {
+@@ -354,32 +355,52 @@ static int mtk_wdt_probe(struct platform_device *pdev)
+ 	return 0;
+ }
+ 
+-#if defined(CONFIG_PM_SLEEP) && defined(CONFIG_MEDIATEK_WATCHDOG_PM)
+-static int mtk_wdt_suspend(struct device *dev)
++#ifdef CONFIG_PM_SLEEP
++static int mtk_wdt_suspend_noirq(struct device *dev)
+ {
+ 	struct mtk_wdt_dev *mtk_wdt = dev_get_drvdata(dev);
++	void __iomem *wdt_base = mtk_wdt->wdt_base;
++	u32 reg;
+ 
+-	if (watchdog_active(&mtk_wdt->wdt_dev))
+-		mtk_wdt_stop(&mtk_wdt->wdt_dev);
++	if (watchdog_active(&mtk_wdt->wdt_dev) ||
++	    watchdog_hw_running(&mtk_wdt->wdt_dev)) {
++		mtk_wdt->suspended_running = true;
++		/*
++		 * Pause hardware WDT directly without clearing WDOG_HW_RUNNING,
++		 * so watchdog core's worker hrtimer stays armed across resume.
++		 */
++		reg = ioread32(wdt_base + WDT_MODE);
++		reg &= ~WDT_MODE_EN;
++		reg |= WDT_MODE_KEY;
++		iowrite32(reg, wdt_base + WDT_MODE);
++	} else {
++		mtk_wdt->suspended_running = false;
++	}
+ 
+ 	return 0;
+ }
+ 
+-static int mtk_wdt_resume(struct device *dev)
++static int mtk_wdt_resume_noirq(struct device *dev)
+ {
+ 	struct mtk_wdt_dev *mtk_wdt = dev_get_drvdata(dev);
++	void __iomem *wdt_base = mtk_wdt->wdt_base;
++	u32 reg;
+ 
+-	if (watchdog_active(&mtk_wdt->wdt_dev)) {
+-		mtk_wdt_start(&mtk_wdt->wdt_dev);
+-		mtk_wdt_ping(&mtk_wdt->wdt_dev);
++	if (mtk_wdt->suspended_running) {
++		mtk_wdt->suspended_running = false;
++		mtk_wdt_set_timeout(&mtk_wdt->wdt_dev, mtk_wdt->wdt_dev.timeout);
++		reg = ioread32(wdt_base + WDT_MODE);
++		reg |= (WDT_MODE_EN | WDT_MODE_KEY);
++		iowrite32(reg, wdt_base + WDT_MODE);
++		iowrite32(WDT_RST_RELOAD, wdt_base + WDT_RST);
+ 	}
+ 
+ 	return 0;
+ }
+ 
+ static const struct dev_pm_ops mtk_wdt_pm_ops = {
+-	SET_SYSTEM_SLEEP_PM_OPS(mtk_wdt_suspend,
+-				mtk_wdt_resume)
++	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(mtk_wdt_suspend_noirq,
++				      mtk_wdt_resume_noirq)
+ };
+ #endif
+ 
+@@ -395,7 +416,7 @@ static struct platform_driver mtk_wdt_driver = {
+ 	.probe		= mtk_wdt_probe,
+ 	.driver		= {
+ 		.name		= DRV_NAME,
+-#if defined(CONFIG_PM_SLEEP) && defined(CONFIG_MEDIATEK_WATCHDOG_PM)
++#ifdef CONFIG_PM_SLEEP
+ 		.pm		= &mtk_wdt_pm_ops,
+ #endif
+ 		.of_match_table	= mtk_wdt_dt_ids,
+diff --git a/kernel/bpf/arraymap.c b/kernel/bpf/arraymap.c
+index 19a2872ff..e9e835792 100644
+--- a/kernel/bpf/arraymap.c
++++ b/kernel/bpf/arraymap.c
+@@ -262,6 +262,13 @@ static int array_map_update_elem(struct bpf_map *map, void *key, void *value,
+ 		/* all elements were pre-allocated, cannot insert a new one */
+ 		return -E2BIG;
+ 
++	/*
++	 * Bounds check: index >= array->map.max_entries above guarantees the
++	 * element offset stays within the allocated array->value buffer.
++	 * The legacy sizeof(array->value) check is omitted because Clang 17
++	 * rejects sizeof on flexible/zero-length array members in Linux 4.19.
++	 */
++
+ 	if (unlikely(map_flags == BPF_NOEXIST))
+ 		/* all elements already exist */
+ 		return -EEXIST;
+@@ -270,10 +277,6 @@ static int array_map_update_elem(struct bpf_map *map, void *key, void *value,
+ 		memcpy(this_cpu_ptr(array->pptrs[index & array->index_mask]),
+ 		       value, map->value_size);
+ 	else {
+-		if (unlikely(sizeof(array->value) <
+-			array->elem_size * (index & array->index_mask)))
+-			return -EINVAL;
+-
+ 		memcpy(array->value +
+ 		       array->elem_size * (index & array->index_mask),
+ 		       value, map->value_size);
+diff --git a/security/Kconfig.hardening b/security/Kconfig.hardening
+index 234250ce0..99f47ffe5 100644
+--- a/security/Kconfig.hardening
++++ b/security/Kconfig.hardening
+@@ -23,7 +23,7 @@ config CC_HAS_AUTO_VAR_INIT_PATTERN
+ 	def_bool $(cc-option,-ftrivial-auto-var-init=pattern)
+ 
+ config CC_HAS_AUTO_VAR_INIT_ZERO
+-	def_bool $(cc-option,-ftrivial-auto-var-init=zero -enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang)
++	def_bool $(cc-option,-ftrivial-auto-var-init=zero)
+ 
+ choice
+ 	prompt "Initialize kernel stack variables at function entry"
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index 28bbe0c84..a8739f78b 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -872,6 +872,7 @@ static int selinux_set_mnt_opts(struct super_block *sb,
+ 	    !strcmp(sb->s_type->name, "sysfs") ||
+ 	    !strcmp(sb->s_type->name, "pstore") ||
+ 	    !strcmp(sb->s_type->name, "binder") ||
++	    !strcmp(sb->s_type->name, "bpf") ||
+ 	    !strcmp(sb->s_type->name, "cgroup") ||
+ 	    !strcmp(sb->s_type->name, "cgroup2"))
+ 		sbsec->flags |= SE_SBGENFS;
+diff --git a/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c b/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c
+index 9a81661b6..07b3a9304 100644
+--- a/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c
++++ b/sound/soc/mediatek/codec/mt6357/mtk-soc-codec-6357.c
+@@ -3688,13 +3688,12 @@ static void Ext_Speaker_Amp_Change(bool enable)
+ 	pr_debug("%s(), enable %d\n", __func__, enable);
+ #define SPK_WARM_UP_TIME        (25)	/* unit is ms */
+ 	if (enable) {
+-		AudDrv_GPIO_EXTAMP_Select(false, 3);
+-		/*udelay(1000); */
++		AudDrv_GPIO_EXTAMP_Select(false, 1);
+ 		usleep_range(1 * 1000, 2 * 1000);
+-		AudDrv_GPIO_EXTAMP_Select(true, 3);
++		AudDrv_GPIO_EXTAMP_Select(true, 1);
+ 		usleep_range(5 * 1000, 10 * 1000);
+ 	} else {
+-		AudDrv_GPIO_EXTAMP_Select(false, 3);
++		AudDrv_GPIO_EXTAMP_Select(false, 1);
+ 		udelay(500);
+ 	}
+ }
+@@ -3742,11 +3741,16 @@ static void Receiver_Speaker_Switch_Change(bool enable)
+ {
+ #ifndef CONFIG_FPGA_EARLY_PORTING
+ #ifdef CONFIG_OF
+-	pr_debug("%s\n", __func__);
+-	if (enable)
+-		AudDrv_GPIO_RCVSPK_Select(true);
+-	else
+-		AudDrv_GPIO_RCVSPK_Select(false);
++	pr_debug("%s(), enable %d\n", __func__, enable);
++	if (enable) {
++		AudDrv_GPIO_EXTAMP_Select(false, 6);
++		usleep_range(1 * 1000, 2 * 1000);
++		AudDrv_GPIO_EXTAMP_Select(true, 6);
++		usleep_range(5 * 1000, 10 * 1000);
++	} else {
++		AudDrv_GPIO_EXTAMP_Select(false, 6);
++		udelay(500);
++	}
+ #endif
+ #endif
+ }
+diff --git a/sound/soc/mediatek/common_int/mtk-auddrv-afe.c b/sound/soc/mediatek/common_int/mtk-auddrv-afe.c
+index 1746ac41b..ef8dd253e 100644
+--- a/sound/soc/mediatek/common_int/mtk-auddrv-afe.c
++++ b/sound/soc/mediatek/common_int/mtk-auddrv-afe.c
+@@ -156,12 +156,12 @@ dma_addr_t Get_Afe_Sram_Capture_Phys_Addr(void)
+ 	return (dma_addr_t)(AFE_INTERNAL_SRAM_PHY_BASE + SramCaptureOffSet);
+ }
+ 
+-void *Get_Afe_SramBase_Pointer()
++void *Get_Afe_SramBase_Pointer(void)
+ {
+ 	return AFE_SRAM_ADDRESS;
+ }
+ 
+-void *Get_Afe_SramCaptureBase_Pointer()
++void *Get_Afe_SramCaptureBase_Pointer(void)
+ {
+ 	char *CaptureSramPointer =
+ 		(char *)(AFE_SRAM_ADDRESS) + SramCaptureOffSet;
+@@ -169,7 +169,7 @@ void *Get_Afe_SramCaptureBase_Pointer()
+ 	return (void *)CaptureSramPointer;
+ }
+ 
+-void *Get_Afe_Powertop_Pointer()
++void *Get_Afe_Powertop_Pointer(void)
+ {
+ 	return AFE_TOP_ADDRESS;
+ }
+diff --git a/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c b/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c
+index e25e70a88..da44ead5b 100644
+--- a/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c
++++ b/sound/soc/mediatek/common_int/mtk-auddrv-gpio.c
+@@ -467,12 +467,7 @@ int AudDrv_GPIO_EXTAMP_Select(int bEnable, int mode)
+ 
+ 	mutex_lock(&gpio_request_mutex);
+ 	if (bEnable == 1) {
+-		if (mode == 1)
+-			extamp_mode = 1;
+-		else if (mode == 2)
+-			extamp_mode = 2;
+-		else
+-			extamp_mode = 3; /* default mode is 3 */
++		extamp_mode = (mode > 0) ? mode : 1;
+ 
+ 		if (aud_gpios[GPIO_EXTAMP_HIGH].gpio_prepare) {
+ 			for (i = 0; i < extamp_mode; i++) {
+diff --git a/drivers/power/supply/mtk_battery.c b/drivers/power/supply/mtk_battery.c
+index 8e7076984..629334c40 100644
+--- a/drivers/power/supply/mtk_battery.c
++++ b/drivers/power/supply/mtk_battery.c
+@@ -356,7 +356,7 @@ static int battery_psy_get_property(struct power_supply *psy,
+ 
+ 			q_max_mah =
+ 				gm->fg_table_cust_data.fg_profile[
+-				gm->battery_id].q_max / 10;
++				gm->battery_id].q_max;
+ 
+ 			q_max_uah = q_max_mah * 1000;
+ 			if (q_max_uah <= 100000) {

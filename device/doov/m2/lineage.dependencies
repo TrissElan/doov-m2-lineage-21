@@ -1,0 +1,6 @@
+[
+    { "repository": "android_device_mediatek_sepolicy_vndr", "target_path": "device/mediatek/sepolicy_vndr", "branch": "lineage-21" },
+    { "repository": "android_hardware_mediatek", "target_path": "hardware/mediatek" },
+    { "repository": "android_hardware_google_pixel", "target_path": "hardware/google/pixel" },
+    { "repository": "android_hardware_google_interfaces", "target_path": "hardware/google/interfaces" }
+]

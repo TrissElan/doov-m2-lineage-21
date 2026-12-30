@@ -1,0 +1,2 @@
+# sepolicy_vndr provides IMtkPerf, IMtkPower, IThhDevice and the MTK extension
+# mappings. Keep the device file free of duplicate interface declarations.

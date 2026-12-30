@@ -1,0 +1,116 @@
+#!/system/bin/sh
+export PATH="/system/bin:/sbin:$PATH"
+# DOOV M2 (mt6765) Stock Common Firmware (R6203E_128+6_EN_V1.0_20251217) Flasher
+# Flashes 7 stock non-OTA firmware partitions to the inactive A/B slot with SHA-256 verification.
+
+OUTFD="$2"
+ZIPFILE="$3"
+
+ui_print() {
+    echo "ui_print $1" > "/proc/self/fd/$OUTFD"
+    echo "ui_print" > "/proc/self/fd/$OUTFD"
+}
+
+TMPDIR="/tmp/doov_m2_fw"
+cleanup() {
+    rm -rf "$TMPDIR"
+}
+trap cleanup EXIT
+
+abort() {
+    ui_print "ERROR: $1"
+    exit 1
+}
+
+ui_print "========================================"
+ui_print " DOOV M2 Stock Firmware Package (7-part)"
+ui_print " Base: R6203E_128+6_EN_V1.0_20251217"
+ui_print "========================================"
+
+HW="$(getprop ro.boot.hardware)"
+[ -z "$HW" ] && HW="$(getprop ro.hardware)"
+if [ "$HW" != "mt6765" ]; then
+    abort "Unsupported hardware ($HW). Expected mt6765 (DOOV M2)."
+fi
+
+DEV="$(getprop ro.product.device)"
+[ -z "$DEV" ] && DEV="$(getprop ro.build.product)"
+VDEV="$(getprop ro.product.vendor.device)"
+BOARD="$(getprop ro.product.board)"
+if [ "$DEV" != "m2" ] && [ "$BOARD" != "k62v1_64_bsp" ] && [ "$VDEV" != "M40_Plus_ROW" ]; then
+    abort "Unsupported device (device='$DEV', vendor.device='$VDEV', board='$BOARD'). Expected DOOV M2 (m2 / k62v1_64_bsp)."
+fi
+
+SLOT="$(getprop ro.boot.slot_suffix)"
+if [ -z "$SLOT" ]; then
+    for tok in $(cat /proc/cmdline); do
+        case "$tok" in
+            androidboot.slot_suffix=*) SLOT="${tok#androidboot.slot_suffix=}" ;;
+        esac
+    done
+fi
+
+case "$SLOT" in
+    _a) DST="_b" ;;
+    _b) DST="_a" ;;
+    *)  abort "Could not determine active slot (got '$SLOT')." ;;
+esac
+
+ui_print "Active slot: $SLOT -> Flashing inactive slot: $DST"
+
+BY_NAME="/dev/block/by-name"
+PARTITIONS="lk tee gz scp sspm spmfw md1img"
+
+for p in $PARTITIONS; do
+    [ -e "$BY_NAME/${p}${DST}" ] || abort "Missing target partition: ${p}${DST}"
+done
+
+rm -rf "$TMPDIR"
+mkdir -p "$TMPDIR"
+unzip -oq -d "$TMPDIR" "$ZIPFILE" "firmware/SHA256SUMS" || abort "Failed to extract SHA256SUMS"
+
+FLASHED=0
+SKIPPED=0
+
+for p in $PARTITIONS; do
+    DDEV="$BY_NAME/${p}${DST}"
+    EXPECTED="$(grep " ${p}.img$" "$TMPDIR/firmware/SHA256SUMS" | cut -d' ' -f1)"
+    [ -n "$EXPECTED" ] || abort "Missing expected SHA-256 for ${p}.img"
+
+    CURHASH="$(sha256sum "$DDEV" | cut -d' ' -f1)"
+    if [ "$CURHASH" = "$EXPECTED" ]; then
+        ui_print "SKIP  ${p}${DST} (already matches stock 20251217)"
+        SKIPPED=$((SKIPPED + 1))
+        continue
+    fi
+
+    ui_print "FLASH ${p}${DST}..."
+    unzip -oq -d "$TMPDIR" "$ZIPFILE" "firmware/${p}.img" || abort "Failed to extract ${p}.img"
+    IMG="$TMPDIR/firmware/${p}.img"
+
+    IMGHASH="$(sha256sum "$IMG" | cut -d' ' -f1)"
+    if [ "$IMGHASH" != "$EXPECTED" ]; then
+        abort "Package integrity failed for ${p}.img"
+    fi
+
+    DEVSIZE="$(blockdev --getsize64 "$DDEV" 2>/dev/null || true)"
+    IMGSIZE="$(wc -c < "$IMG" | tr -d ' ')"
+    if [ -n "$DEVSIZE" ] && [ "$DEVSIZE" != "$IMGSIZE" ]; then
+        abort "Partition size mismatch on ${p}${DST}: dev=$DEVSIZE img=$IMGSIZE"
+    fi
+
+    dd if="$IMG" of="$DDEV" bs=1048576 2>/dev/null || abort "dd failed for ${p}${DST}"
+    rm -f "$IMG"
+    sync
+
+    NEWHASH="$(sha256sum "$DDEV" | cut -d' ' -f1)"
+    if [ "$NEWHASH" != "$EXPECTED" ]; then
+        abort "SHA-256 verification failed on ${p}${DST}"
+    fi
+    ui_print "OK    ${p}${DST} verified"
+    FLASHED=$((FLASHED + 1))
+done
+
+sync
+ui_print "Done: flashed=$FLASHED, skipped=$SKIPPED (all 7 partitions verified)."
+exit 0

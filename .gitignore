@@ -1,0 +1,10 @@
+*.pk8
+*.pem
+*.jks
+*.keystore
+*.key
+.android-certs/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

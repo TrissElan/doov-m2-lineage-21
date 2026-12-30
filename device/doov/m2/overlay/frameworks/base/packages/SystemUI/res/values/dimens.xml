@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compact Quick Settings tiles for 480x960 (320x640dp) display -->
+    <dimen name="qs_tile_height">64dp</dimen>
+    <dimen name="qs_tile_margin_vertical">8dp</dimen>
+    <dimen name="qs_tile_padding">8dp</dimen>
+</resources>

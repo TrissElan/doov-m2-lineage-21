@@ -1,0 +1,7 @@
+# Reuse the common Microtrust daemon, RPMB, THH and keymaster domains.
+type vendor_m2_ta_file, file_type, vendor_file_type;
+r_dir_file(tee, vendor_m2_ta_file)
+r_dir_file(init_thh_service, vendor_m2_ta_file)
+r_dir_file(teei_hal_thh, vendor_m2_ta_file)
+allow hal_keymaster_default ut_keymaster_device:chr_file rw_file_perms;
+allow { hal_keymaster_default hal_gatekeeper_default } teei_client_device:chr_file rw_file_perms;

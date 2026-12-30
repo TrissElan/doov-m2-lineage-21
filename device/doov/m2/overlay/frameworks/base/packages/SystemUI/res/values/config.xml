@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hide lockscreen bottom lock icon on compact 480x960 display -->
+    <bool name="config_show_lock_icon">false</bool>
+</resources>

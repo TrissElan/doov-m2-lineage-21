@@ -1,0 +1,20 @@
+type vendor_m2_proc_pvr, fs_type, proc_type;
+allow hal_memtrack_default vendor_m2_proc_pvr:file r_file_perms;
+
+# LED class symlinks point at MTK platform devices.
+allow hal_light_default sysfs_leds:dir r_dir_perms;
+allow hal_light_default sysfs_leds:lnk_file r_file_perms;
+allow hal_light_default sysfs_leds:file rw_file_perms;
+allow hal_vibrator_default sysfs_vibrator:dir r_dir_perms;
+allow hal_vibrator_default sysfs_vibrator:lnk_file r_file_perms;
+allow hal_vibrator_default sysfs_vibrator:file rw_file_perms;
+
+# /dev/ccci_aud and /data/vendor/audiohal use shared MTK labels.
+allow hal_audio_default ccci_aud_device:chr_file rw_file_perms;
+allow hal_audio_default mtk_audiohal_data_file:dir create_dir_perms;
+allow hal_audio_default mtk_audiohal_data_file:file create_file_perms;
+
+allow hal_power_default cgroup:dir search;
+allow hal_power_default cgroup:file rw_file_perms;
+get_prop(hal_power_default, vendor_power_prop)
+set_prop(vendor_init, vendor_power_prop)

@@ -1,0 +1,10 @@
+cc_library_shared {
+    name: "libshim_refbase_m2",
+    srcs: ["libshim_refbase_m2.cpp"],
+    ldflags: ["-Wl,-z,global"],
+    shared_libs: [
+        "libdl",
+        "libutils",
+    ],
+    vendor: true,
+}

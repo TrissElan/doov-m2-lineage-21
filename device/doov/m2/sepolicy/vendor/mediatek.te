@@ -1,0 +1,7 @@
+# The hardware daemons run in their individual sepolicy_vndr domains.
+vendor_internal_prop(vendor_m2_radio_prop)
+set_prop(vendor_init, vendor_m2_radio_prop)
+set_prop(gsm0710muxd, vendor_m2_radio_prop)
+get_prop(rild, vendor_m2_radio_prop)
+get_prop(vendor_init, vendor_mtk_wmt_prop)
+get_prop(vendor_init, vendor_thermal_prop)

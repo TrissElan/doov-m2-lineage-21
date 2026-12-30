@@ -1,0 +1,5 @@
+# The HIDL stub and the AIDL power service share hal_power_default.
+# IMtkPerf and IMtkPower both resolve to hal_power_hwservice in sepolicy_vndr.
+hwbinder_use(hal_power_default)
+allow hal_power_default hal_power_hwservice:hwservice_manager { add find };
+allow hal_power_default hidl_base_hwservice:hwservice_manager add;

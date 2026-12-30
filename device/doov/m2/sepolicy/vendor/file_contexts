@@ -1,0 +1,32 @@
+# Device HALs
+/vendor/bin/hw/android\.hardware\.lights-service\.m2                 u:object_r:hal_light_default_exec:s0
+/vendor/bin/hw/android\.hardware\.memtrack-service\.m2               u:object_r:hal_memtrack_default_exec:s0
+/vendor/bin/hw/android\.hardware\.power-service\.pixel-libperfmgr   u:object_r:hal_power_default_exec:s0
+/vendor/bin/hw/vendor\.mediatek\.hardware\.mtkpower@1\.2-service\.stub u:object_r:hal_power_default_exec:s0
+
+# HAL and daemon paths shared with other MTK boards belong to sepolicy_vndr.
+/vendor/thh(/.*)?                                           u:object_r:vendor_m2_ta_file:s0
+/dev/ccci(2|3)?_(raw_audio|pcm_rx|pcm_tx)                  u:object_r:ccci_aud_device:s0
+/dev/ccci(2|3)_aud                                         u:object_r:ccci_aud_device:s0
+/vendor/lib(64)?/lib(IMGegl|srv_um|usc|glslcompiler|PVRMtkutils|gralloc_extra|ion_mtk|ged)\.so u:object_r:same_process_hal_file:s0
+
+# Match /dev/block/by-name, /dev/block/platform/bootdevice/by-name and
+# /dev/block/platform/11230000\.mmc/by-name without duplicating common expressions.
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/super                               u:object_r:super_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/userdata                            u:object_r:userdata_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/md_udc                              u:object_r:metadata_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/para                                u:object_r:para_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/misc                                u:object_r:misc_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/frp                                 u:object_r:frp_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/boot(_[ab])?                        u:object_r:boot_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/dtbo(_[ab])?                        u:object_r:dtbo_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/vbmeta(_system|_vendor)?(_[ab])?    u:object_r:vbmeta_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/nvram                               u:object_r:nvram_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/nvdata                              u:object_r:nvdata_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/nvcfg                               u:object_r:nvcfg_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/persist                             u:object_r:persist_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/protect1                            u:object_r:protect1_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/protect2                            u:object_r:protect2_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/proinfo                             u:object_r:nvram_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/seccfg                              u:object_r:seccfg_block_device:s0
+/dev/block/(platform/(11230000\.mmc|bootdevice)/)?by-name/md1img(_[ab])?                      u:object_r:md_block_device:s0

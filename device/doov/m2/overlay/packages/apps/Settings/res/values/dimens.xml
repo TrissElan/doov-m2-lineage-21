@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 4 steps on 480x960 (default 240 dpi): 180 / 200 / 220 / 240 dpi -->
+    <fraction name="display_density_min_scale">75.01%</fraction>
+    <fraction name="display_density_min_scale_interval">8%</fraction>
+</resources>

@@ -1,0 +1,5 @@
+config TOUCHSCREEN_MTK_AXS_DRIVER
+	bool "AXS15260 TDDI Touchscreen for Mediatek package"
+	default n
+	help
+	  Say Y here if you have AXS15260 TDDI touch panel on MTK platform.
